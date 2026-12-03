@@ -21,10 +21,9 @@ import wx
 from .detector import findNewMatchingLines
 from .monitorDialog import (
 	LIFETIME_CONTINUOUS,
-	showDetectionResults,
 	showMonitorDialog,
 )
-from .semantic import buildDocument, cleanText
+from .semantic import buildDocument, buildResultsDocument
 from .sounds import SoundPlayer
 from .updater import UpdateManager
 
@@ -174,7 +173,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._monitorTimer = None
 		self._monitor = None
 		self._monitorDialog = None
-		self._resultDialog = None
 		self._updateTimer = core.callLater(
 			10000,
 			self._updateManager.check,
@@ -184,7 +182,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def terminate(self):
 		self._stopTimer("_viewerTimer")
 		self._stopTimer("_monitorTimer")
-		for attributeName in ("_monitorDialog", "_resultDialog"):
+		for attributeName in ("_monitorDialog",):
 			dialog = getattr(self, attributeName, None)
 			if dialog:
 				dialog.Destroy()
@@ -406,45 +404,47 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if not monitor["results"]:
 			ui.message(_("Monitoring stopped. No matching terminal text was detected."))
 			return
-		if self._resultDialog:
-			self._resultDialog.Destroy()
-			self._resultDialog = None
 		self._captureResults(monitor, autoFocusContent=False)
 
 	def _captureResults(self, monitor, autoFocusContent):
 		self._captureText(
 			monitor["provider"],
-			lambda text: self._showResultsDialog(
+			lambda text: self._startResultsDocumentBuild(
 				monitor,
 				text,
 				autoFocusContent,
 			),
 		)
 
-	def _showResultsDialog(self, monitor, text, autoFocusContent):
-		if self._resultDialog:
-			self._resultDialog.Destroy()
-		self._resultDialog = showDetectionResults(
-			monitor["results"],
-			cleanText(text),
-			monitor["keyword"],
-			lambda result: self._openDetectionResult(
+	def _startResultsDocumentBuild(self, monitor, text, autoFocusContent):
+		if self._buildingView:
+			ui.message(_("The terminal virtual document is still being prepared."))
+			return
+		self._buildingView = True
+		threading.Thread(
+			target=self._buildResultsDocument,
+			args=(monitor, text, autoFocusContent),
+			name="AccessibleTerminalViewerResultsBuilder",
+			daemon=True,
+		).start()
+
+	def _buildResultsDocument(self, monitor, text, autoFocusContent):
+		try:
+			document = buildResultsDocument(
 				text,
 				monitor["title"],
-				result,
-			),
-			self._resultDialogClosed,
-			autoFocusContent=autoFocusContent,
-		)
-
-	def _resultDialogClosed(self):
-		self._resultDialog = None
-
-	def _openDetectionResult(self, text, title, result):
-		self._startDocumentBuild(
-			text,
-			title,
-			detectedLine=result["line"],
+				monitor["results"],
+				monitor["keyword"],
+				autoFocus=autoFocusContent,
+			)
+		except Exception:
+			log.error("Unable to build detected terminal results", exc_info=True)
+			wx.CallAfter(self._documentBuildFailed)
+			return
+		wx.CallAfter(
+			self._showDocument,
+			document,
+			_("Detected terminal results"),
 		)
 
 	def _stopTimer(self, attributeName):

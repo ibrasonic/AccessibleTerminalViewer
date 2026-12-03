@@ -169,6 +169,69 @@ def _renderPreformatted(lines):
 	return f"<pre>{escape(chr(10).join(lines))}</pre>"
 
 
+def _highlightResultLine(line, keyword, anchorId):
+	match = re.search(re.escape(keyword), line, re.IGNORECASE)
+	if not match:
+		return (
+			f'<span id="{anchorId}" tabindex="-1">'
+			f"{escape(line)}"
+			"</span>"
+		)
+	return (
+		f'<span id="{anchorId}" tabindex="-1">'
+		f"{escape(line[:match.start()])}"
+		f"<mark>{escape(line[match.start():match.end()])}</mark>"
+		f"{escape(line[match.end():])}"
+		"</span>"
+	)
+
+
+def _annotateResults(structuredBody, results, keyword):
+	searchStart = 0
+	fallbackAnchors = []
+	for index, result in enumerate(results):
+		anchorId = f"detectedResult{index}"
+		line = _normalizeLine(result["line"])
+		escapedLine = escape(line)
+		position = structuredBody.casefold().find(
+			escapedLine.casefold(),
+			searchStart,
+		)
+		if position >= 0:
+			replacement = _highlightResultLine(line, keyword, anchorId)
+			structuredBody = (
+				structuredBody[:position]
+				+ replacement
+				+ structuredBody[position + len(escapedLine):]
+			)
+			searchStart = position + len(replacement)
+			continue
+
+		escapedKeyword = escape(keyword)
+		position = structuredBody.casefold().find(
+			escapedKeyword.casefold(),
+			searchStart,
+		)
+		if position >= 0:
+			replacement = (
+				f'<span id="{anchorId}" tabindex="-1"><mark>'
+				f"{structuredBody[position:position + len(escapedKeyword)]}"
+				"</mark></span>"
+			)
+			structuredBody = (
+				structuredBody[:position]
+				+ replacement
+				+ structuredBody[position + len(escapedKeyword):]
+			)
+			searchStart = position + len(replacement)
+			continue
+
+		fallbackAnchors.append(
+			f'<p id="{anchorId}" tabindex="-1">{escape(line)}</p>',
+		)
+	return "".join(fallbackAnchors) + structuredBody
+
+
 def buildDocument(text, title, detectedLine=None):
 	lines = cleanLines(text)
 	parts = [
@@ -244,3 +307,55 @@ def buildDocument(text, title, detectedLine=None):
 	flushPlainLines()
 	parts.append("</main></body></html>")
 	return "".join(parts)
+
+
+def buildResultsDocument(text, title, results, keyword, autoFocus=False):
+	document = buildDocument(text, title)
+	mainStart = document.index("<main>") + len("<main>")
+	mainEnd = document.rindex("</main>")
+	structuredBody = _annotateResults(
+		document[mainStart:mainEnd],
+		results,
+		keyword,
+	)
+	resultLinks = "".join(
+		(
+			f'<li><a href="#detectedResult{index}">'
+			f"{escape(result['line'])}"
+			"</a></li>"
+		)
+		for index, result in enumerate(results)
+	)
+	autoFocusScript = ""
+	if autoFocus and results:
+		autoFocusScript = (
+			"<script>"
+			"window.addEventListener('load',function(){"
+			"var target=document.getElementById('detectedResult0');"
+			"if(target){target.focus();location.hash='detectedResult0';}"
+			"});"
+			"</script>"
+		)
+	return (
+		"<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
+		"<style>"
+		"body{margin:0}"
+		".resultsLayout{display:grid;grid-template-columns:minmax(16rem,1fr) minmax(0,2fr);gap:1rem}"
+		".resultsList{padding:1rem;border-right:1px solid}"
+		".terminalContent{padding:1rem}"
+		"h1,h2,pre,table,ul,ol{margin-top:0;margin-bottom:0}"
+		"mark{font-weight:bold}"
+		"</style>"
+		f"<title>{escape(title)}</title>"
+		f"{autoFocusScript}"
+		"</head><body>"
+		'<div class="resultsLayout">'
+		'<nav class="resultsList" aria-label="Detected results">'
+		"<h1>Detected results</h1>"
+		f"<ol>{resultLinks}</ol>"
+		"</nav>"
+		'<main class="terminalContent" aria-label="Structured terminal content">'
+		f"{structuredBody}"
+		"</main>"
+		"</div></body></html>"
+	)

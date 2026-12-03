@@ -47,14 +47,14 @@ Press **NVDA+Shift+V twice quickly** in the terminal you want to monitor.
 Only new text appearing after monitoring starts is detected. For continuous
 monitoring, double-press **NVDA+Shift+V** again to stop.
 
-The result window shows:
+The result window is a structured browse-mode document with:
 
 - Detected results on the left.
-- Complete cleaned terminal content on the right.
+- Complete structured terminal content on the right.
 
-Use the arrow keys to select a result. Press Enter or **Focus Content** to move
-to and select the keyword. Use **Open Structured Viewer** for heading, table,
-and list navigation.
+Navigate the result links and press Enter. Each link moves NVDA's virtual cursor
+to the matching highlighted keyword in the structured content. The content
+keeps the same heading, table, and list navigation as the standard viewer.
 
 ## Sounds
 

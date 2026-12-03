@@ -25,13 +25,6 @@ class ResponsivenessTests(unittest.TestCase):
 		self.assertNotIn("ShowModal(", source)
 		self.assertIn("dialog.Show()", source)
 
-	def test_result_dialog_has_list_and_content_panes(self):
-		source = DIALOG_PATH.read_text(encoding="utf-8")
-		self.assertIn("wx.ListBox(", source)
-		self.assertIn("wx.TextCtrl(", source)
-		self.assertIn("self.terminalContent.SetSelection(", source)
-		self.assertIn("self.terminalContent.SetFocus()", source)
-
 	def test_double_press_delay_uses_nvda_configuration(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
 		self.assertIn('config.conf["keyboard"]["multiPressTimeout"]', source)

@@ -124,6 +124,22 @@ class BuildDocumentTests(unittest.TestCase):
 			"first\nsecond",
 		)
 
+	def test_results_document_links_to_highlighted_structured_content(self):
+		document = semantic.buildResultsDocument(
+			"C:\\> echo target\nName  Value\n----  -----\nitem  target",
+			"Command Prompt",
+			[{"line": "C:\\> echo target"}, {"line": "item  target"}],
+			"target",
+			autoFocus=True,
+		)
+
+		self.assertIn('href="#detectedResult0"', document)
+		self.assertIn('href="#detectedResult1"', document)
+		self.assertIn('id="detectedResult0"', document)
+		self.assertIn("<mark>target</mark>", document)
+		self.assertIn("<table>", document)
+		self.assertIn("target.focus()", document)
+
 
 if __name__ == "__main__":
 	unittest.main()
