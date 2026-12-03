@@ -139,6 +139,8 @@ class BuildDocumentTests(unittest.TestCase):
 		self.assertIn("getElementById('detectedResult1')", document)
 		self.assertEqual(document.count("target.focus()"), 3)
 		self.assertEqual(document.count("target.scrollIntoView()"), 2)
+		self.assertEqual(document.count("range.selectNodeContents(target)"), 2)
+		self.assertEqual(document.count("selection.addRange(range)"), 2)
 		self.assertIn('tabindex="0"><mark>target</mark>', document)
 		self.assertEqual(document.count("<h1>Detected results</h1>"), 1)
 		self.assertNotIn('aria-label="Detected results"', document)
