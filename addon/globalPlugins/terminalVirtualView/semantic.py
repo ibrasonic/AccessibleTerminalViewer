@@ -321,10 +321,10 @@ def buildResultsDocument(text, title, results, keyword, autoFocus=False):
 	resultLinks = "".join(
 		(
 			f'<li><a href="#detectedResult{index}">'
-			f"{escape(result['line'])}"
+			f"{escape(keyword)}"
 			"</a></li>"
 		)
-		for index, result in enumerate(results)
+		for index, _result in enumerate(results)
 	)
 	autoFocusScript = ""
 	if autoFocus and results:
@@ -350,7 +350,7 @@ def buildResultsDocument(text, title, results, keyword, autoFocus=False):
 		f"{autoFocusScript}"
 		"</head><body>"
 		'<div class="resultsLayout">'
-		'<nav class="resultsList" aria-label="Detected results">'
+		'<nav class="resultsList">'
 		"<h1>Detected results</h1>"
 		f"<ol>{resultLinks}</ol>"
 		"</nav>"
