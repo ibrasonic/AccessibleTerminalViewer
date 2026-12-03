@@ -17,6 +17,11 @@ Copy-Item -LiteralPath (Join-Path $projectRoot "addon\installTasks.py") -Destina
 Copy-Item -LiteralPath (Join-Path $projectRoot "addon\globalPlugins") -Destination $staging -Recurse
 Copy-Item -LiteralPath (Join-Path $projectRoot "doc") -Destination $staging -Recurse
 Copy-Item -LiteralPath (Join-Path $projectRoot "LICENSE") -Destination $staging
+$soundDirectory = Join-Path $staging "sounds"
+New-Item -ItemType Directory -Path $soundDirectory | Out-Null
+Copy-Item -LiteralPath (Join-Path $projectRoot "ViewerSound.mp3") -Destination $soundDirectory
+Copy-Item -LiteralPath (Join-Path $projectRoot "AnalyzingSound.mp3") -Destination $soundDirectory
+Copy-Item -LiteralPath (Join-Path $projectRoot "DetectedSound.mp3") -Destination $soundDirectory
 
 if (Test-Path -LiteralPath $archive) {
 	Remove-Item -LiteralPath $archive -Force

@@ -106,6 +106,18 @@ class BuildDocumentTests(unittest.TestCase):
 		self.assertIn("emoji \U0001f469\u200d\U0001f4bb", document)
 		self.assertIn("last value", document)
 
+	def test_detected_line_is_first_focusable_heading(self):
+		document = semantic.buildDocument(
+			"C:\\> long-command\nfirst\nTARGET complete\nlast",
+			"Command Prompt",
+			detectedLine="TARGET complete",
+		)
+
+		target = '<h1 id="detectedResult" tabindex="0" autofocus>TARGET complete</h1>'
+		self.assertIn(target, document)
+		self.assertLess(document.index(target), document.index("<h2>Command Prompt</h2>"))
+		self.assertIn("<pre>first\nTARGET complete\nlast</pre>", document)
+
 
 if __name__ == "__main__":
 	unittest.main()

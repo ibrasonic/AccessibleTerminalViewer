@@ -10,6 +10,21 @@ preformatted, while blank-only terminal rows are removed.
 
 The add-on is last tested with **NVDA 2026.3.1**.
 
+## Sounds and terminal monitoring
+
+- A single **NVDA+Shift+V** plays the analyzing sound while capturing the
+  terminal and the viewer sound when the structured view opens.
+- Press **NVDA+Shift+V twice quickly** to monitor the current terminal for text.
+- Enter any keyword, line, or text. Matching is case-insensitive and detects
+  new appearances after monitoring starts.
+- Choose whether monitoring stops after the first detection or continues
+  collecting results until manually stopped.
+- Optionally show the viewer automatically on the first detection. The detected
+  line is placed first so NVDA starts at that result.
+- To stop continuous monitoring, press **NVDA+Shift+V twice quickly** again.
+  Select any collected result to open the latest complete terminal snapshot at
+  that detected line.
+
 Installing AccessibleTerminalViewer automatically schedules the obsolete
 `terminalVirtualView` add-on for removal. Restart NVDA after installation so
 only the current add-on handles NVDA+Shift+V.

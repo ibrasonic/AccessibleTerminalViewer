@@ -157,7 +157,7 @@ def _renderPreformatted(lines):
 	return f"<pre>{escape(chr(10).join(lines))}</pre>"
 
 
-def buildDocument(text, title):
+def buildDocument(text, title, detectedLine=None):
 	lines = [
 		normalizedLine
 		for line in _normalize(text).split("\n")
@@ -169,8 +169,18 @@ def buildDocument(text, title):
 		"<title>",
 		escape(title),
 		"</title></head><body><main>",
-		f"<h1>{escape(title)}</h1>",
 	]
+	if detectedLine:
+		parts.extend(
+			[
+				'<h1 id="detectedResult" tabindex="0" autofocus>',
+				escape(detectedLine),
+				"</h1>",
+				f"<h2>{escape(title)}</h2>",
+			],
+		)
+	else:
+		parts.append(f"<h1>{escape(title)}</h1>")
 	index = 0
 	plainLines = []
 

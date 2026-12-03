@@ -2,6 +2,7 @@
 # This file is covered by the GNU General Public License, version 2 or later.
 
 from collections import deque
+import os
 import threading
 
 import addonHandler
@@ -15,7 +16,14 @@ import textInfos
 import ui
 import wx
 
+from .detector import findNewMatchingLines
+from .monitorDialog import (
+	LIFETIME_CONTINUOUS,
+	chooseDetectionResult,
+	showMonitorDialog,
+)
 from .semantic import buildDocument
+from .sounds import SoundPlayer
 from .updater import UpdateManager
 
 addonHandler.initTranslation()
@@ -44,6 +52,10 @@ _TERMINAL_TEXT_WINDOW_CLASSES = {
 	"consolewindowclass",
 	"termcontrol",
 }
+_ADDON_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+_SOUND_DIRECTORY = os.path.join(_ADDON_ROOT, "sounds")
+_DOUBLE_PRESS_DELAY_MS = 550
+_MONITOR_FALLBACK_INTERVAL_MS = 5000
 
 
 def _objectIdentity(obj):
@@ -96,7 +108,7 @@ def _captureTerminal():
 	ancestors = list(api.getFocusAncestors())
 	context = [focus, *reversed(ancestors), foreground]
 	if not any(_isTerminalObject(obj) for obj in context):
-		return None, None
+		return None, None, None
 
 	seen = set()
 	candidates = []
@@ -122,10 +134,10 @@ def _captureTerminal():
 		text = _getText(obj)
 		if text:
 			title = getattr(foreground, "name", None) or _("Terminal")
-			return text, title
+			return text, title, obj
 
 	title = getattr(foreground, "name", None) or _("Terminal")
-	return "", title
+	return "", title, candidates[0] if candidates else None
 
 
 def _trustedHtml(html):
@@ -138,20 +150,48 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def __init__(self, *args, **kwargs):
 		super().__init__(*args, **kwargs)
 		self._updateManager = UpdateManager()
+		self._soundPlayer = SoundPlayer(_SOUND_DIRECTORY)
 		self._buildingView = False
+		self._viewerTimer = None
+		self._monitorTimer = None
+		self._monitor = None
 		self._updateTimer = core.callLater(
 			10000,
 			self._updateManager.check,
 			automatic=True,
 		)
 
+	def terminate(self):
+		self._stopTimer("_viewerTimer")
+		self._stopTimer("_monitorTimer")
+		self._soundPlayer.terminate()
+		super().terminate()
+
 	@scriptHandler.script(
-		# Translators: Description of the command that opens terminal content in browse mode.
-		description=_("Open terminal content as a structured virtual document"),
+		# Translators: Description of the command that opens terminal content or configures monitoring.
+		description=_(
+			"Open terminal content as a structured virtual document; press twice to monitor terminal text",
+		),
 		gesture="kb:nvda+shift+v",
 	)
 	def script_openTerminalVirtualView(self, gesture):
-		text, title = _captureTerminal()
+		if scriptHandler.getLastScriptRepeatCount() > 0:
+			self._stopTimer("_viewerTimer")
+			if self._monitor:
+				self._stopMonitoring(showResults=True)
+			else:
+				self._configureMonitoring()
+			return
+		self._stopTimer("_viewerTimer")
+		self._viewerTimer = core.callLater(
+			_DOUBLE_PRESS_DELAY_MS,
+			self._openViewer,
+		)
+
+	def _openViewer(self):
+		self._viewerTimer = None
+		self._soundPlayer.play("AnalyzingSound.mp3")
+		text, title, _provider = _captureTerminal()
 		if text is None:
 			ui.message(
 				_("AccessibleTerminalViewer is available only in Command Prompt, PowerShell, and Windows Terminal."),
@@ -161,21 +201,24 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			ui.message(_("No terminal text is available."))
 			return
 
+		self._startDocumentBuild(text, title)
+
+	def _startDocumentBuild(self, text, title, detectedLine=None):
 		if self._buildingView:
 			ui.message(_("The terminal virtual document is still being prepared."))
-			return
+			return False
 		self._buildingView = True
-		ui.message(_("Preparing the complete terminal virtual document."))
 		threading.Thread(
 			target=self._buildDocument,
-			args=(text, title),
+			args=(text, title, detectedLine),
 			name="AccessibleTerminalViewerDocumentBuilder",
 			daemon=True,
 		).start()
+		return True
 
-	def _buildDocument(self, text, title):
+	def _buildDocument(self, text, title, detectedLine):
 		try:
-			document = buildDocument(text, title)
+			document = buildDocument(text, title, detectedLine=detectedLine)
 		except Exception:
 			log.error("Unable to build the terminal virtual document", exc_info=True)
 			wx.CallAfter(self._documentBuildFailed)
@@ -188,6 +231,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def _showDocument(self, document, title):
 		self._buildingView = False
+		self._soundPlayer.play("ViewerSound.mp3")
 		ui.browseableMessage(
 			message=document,
 			title=_("AccessibleTerminalViewer: {title}").format(title=title),
@@ -196,6 +240,124 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			copyButton=True,
 			sanitizeHtmlFunc=_trustedHtml,
 		)
+
+	def _configureMonitoring(self):
+		self._soundPlayer.play("AnalyzingSound.mp3")
+		text, title, provider = _captureTerminal()
+		if text is None or provider is None:
+			ui.message(
+				_("Start monitoring from Command Prompt, PowerShell, or Windows Terminal."),
+			)
+			return
+		options = showMonitorDialog()
+		if not options:
+			return
+		if not options["keyword"]:
+			ui.message(_("Enter text to monitor."))
+			return
+		baseline = _getText(provider) or text
+		self._monitor = {
+			"provider": provider,
+			"windowHandle": getattr(provider, "windowHandle", None),
+			"title": title,
+			"keyword": options["keyword"],
+			"lifetime": options["lifetime"],
+			"showAutomatically": options["showAutomatically"],
+			"automaticViewShown": False,
+			"previousText": baseline,
+			"latestText": baseline,
+			"results": [],
+		}
+		self._scheduleMonitorCheck(_MONITOR_FALLBACK_INTERVAL_MS)
+		ui.message(
+			_("Monitoring this terminal for: {keyword}").format(
+				keyword=options["keyword"],
+			),
+		)
+
+	def _scheduleMonitorCheck(self, delay):
+		self._stopTimer("_monitorTimer")
+		if self._monitor:
+			self._monitorTimer = core.callLater(delay, self._checkMonitor)
+
+	def _checkMonitor(self):
+		self._monitorTimer = None
+		monitor = self._monitor
+		if not monitor:
+			return
+		text = _getText(monitor["provider"])
+		if text:
+			matches = findNewMatchingLines(
+				monitor["previousText"],
+				text,
+				monitor["keyword"],
+			)
+			monitor["previousText"] = text
+			monitor["latestText"] = text
+			if matches:
+				for lineIndex, line in matches:
+					monitor["results"].append(
+						{
+							"line": line,
+							"lineIndex": lineIndex,
+						},
+					)
+				self._soundPlayer.play("DetectedSound.mp3")
+				firstLine = matches[0][1]
+				if (
+					monitor["showAutomatically"]
+					and not monitor["automaticViewShown"]
+				):
+					monitor["automaticViewShown"] = True
+					self._startDocumentBuild(
+						text,
+						monitor["title"],
+						detectedLine=firstLine,
+					)
+				if monitor["lifetime"] != LIFETIME_CONTINUOUS:
+					self._stopMonitoring(showResults=False)
+					return
+		self._scheduleMonitorCheck(_MONITOR_FALLBACK_INTERVAL_MS)
+
+	def _stopMonitoring(self, showResults):
+		monitor = self._monitor
+		self._monitor = None
+		self._stopTimer("_monitorTimer")
+		if not monitor:
+			return
+		if not showResults:
+			return
+		if not monitor["results"]:
+			ui.message(_("Monitoring stopped. No matching terminal text was detected."))
+			return
+		result = chooseDetectionResult(monitor["results"])
+		if result:
+			self._startDocumentBuild(
+				monitor["latestText"],
+				monitor["title"],
+				detectedLine=result["line"],
+			)
+
+	def _stopTimer(self, attributeName):
+		timer = getattr(self, attributeName, None)
+		if timer:
+			try:
+				timer.Stop()
+			except RuntimeError:
+				pass
+			setattr(self, attributeName, None)
+
+	def event_textChange(self, obj, nextHandler):
+		nextHandler()
+		monitor = self._monitor
+		if not monitor:
+			return
+		windowHandle = getattr(obj, "windowHandle", None)
+		if (
+			monitor["windowHandle"] is not None
+			and windowHandle == monitor["windowHandle"]
+		):
+			self._scheduleMonitorCheck(250)
 
 	@scriptHandler.script(
 		# Translators: Description of the command that checks GitHub for add-on updates.
