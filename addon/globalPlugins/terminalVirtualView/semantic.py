@@ -173,12 +173,12 @@ def _highlightResultLine(line, keyword, anchorId):
 	match = re.search(re.escape(keyword), line, re.IGNORECASE)
 	if not match:
 		return (
-			f'<span id="{anchorId}" tabindex="-1">'
+			f'<span id="{anchorId}" tabindex="0">'
 			f"{escape(line)}"
 			"</span>"
 		)
 	return (
-		f'<span id="{anchorId}" tabindex="-1">'
+		f'<span id="{anchorId}" tabindex="0">'
 		f"{escape(line[:match.start()])}"
 		f"<mark>{escape(line[match.start():match.end()])}</mark>"
 		f"{escape(line[match.end():])}"
@@ -214,7 +214,7 @@ def _annotateResults(structuredBody, results, keyword):
 		)
 		if position >= 0:
 			replacement = (
-				f'<span id="{anchorId}" tabindex="-1"><mark>'
+				f'<span id="{anchorId}" tabindex="0"><mark>'
 				f"{structuredBody[position:position + len(escapedKeyword)]}"
 				"</mark></span>"
 			)
@@ -227,7 +227,7 @@ def _annotateResults(structuredBody, results, keyword):
 			continue
 
 		fallbackAnchors.append(
-			f'<p id="{anchorId}" tabindex="-1">{escape(line)}</p>',
+			f'<p id="{anchorId}" tabindex="0">{escape(line)}</p>',
 		)
 	return "".join(fallbackAnchors) + structuredBody
 
@@ -320,7 +320,12 @@ def buildResultsDocument(text, title, results, keyword, autoFocus=False):
 	)
 	resultLinks = "".join(
 		(
-			f'<li><a href="#detectedResult{index}">'
+			f'<li><a href="#detectedResult{index}" '
+			"onclick=\"event.preventDefault();event.stopPropagation();"
+			f"var target=document.getElementById('detectedResult{index}');"
+			"if(target){target.focus();target.scrollIntoView();"
+			f"location.hash='detectedResult{index}';"
+			"}return false;\">"
 			f"{escape(keyword)}"
 			"</a></li>"
 		)

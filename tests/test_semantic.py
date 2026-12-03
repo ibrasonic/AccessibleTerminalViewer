@@ -135,17 +135,16 @@ class BuildDocumentTests(unittest.TestCase):
 
 		self.assertIn('href="#detectedResult0"', document)
 		self.assertIn('href="#detectedResult1"', document)
-		self.assertIn(
-			'<ol><li><a href="#detectedResult0">target</a></li>'
-			'<li><a href="#detectedResult1">target</a></li></ol>',
-			document,
-		)
+		self.assertIn("getElementById('detectedResult0')", document)
+		self.assertIn("getElementById('detectedResult1')", document)
+		self.assertEqual(document.count("target.focus()"), 3)
+		self.assertEqual(document.count("target.scrollIntoView()"), 2)
+		self.assertIn('tabindex="0"><mark>target</mark>', document)
 		self.assertEqual(document.count("<h1>Detected results</h1>"), 1)
 		self.assertNotIn('aria-label="Detected results"', document)
 		self.assertIn('id="detectedResult0"', document)
 		self.assertIn("<mark>target</mark>", document)
 		self.assertIn("<table>", document)
-		self.assertIn("target.focus()", document)
 
 
 if __name__ == "__main__":
