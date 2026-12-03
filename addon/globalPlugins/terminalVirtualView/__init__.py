@@ -8,6 +8,7 @@ import threading
 import addonHandler
 import api
 import comtypes
+import config
 import core
 import globalPluginHandler
 import globalVars
@@ -20,7 +21,7 @@ import wx
 from .detector import findNewMatchingLines
 from .monitorDialog import (
 	LIFETIME_CONTINUOUS,
-	chooseDetectionResult,
+	showDetectionResults,
 	showMonitorDialog,
 )
 from .semantic import buildDocument
@@ -55,7 +56,7 @@ _TERMINAL_TEXT_WINDOW_CLASSES = {
 }
 _ADDON_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 _SOUND_DIRECTORY = os.path.join(_ADDON_ROOT, "sounds")
-_DOUBLE_PRESS_DELAY_MS = 400
+_DOUBLE_PRESS_GRACE_MS = 75
 _MONITOR_FALLBACK_INTERVAL_MS = 5000
 
 
@@ -172,6 +173,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._viewerTimer = None
 		self._monitorTimer = None
 		self._monitor = None
+		self._monitorDialog = None
+		self._resultDialog = None
 		self._updateTimer = core.callLater(
 			10000,
 			self._updateManager.check,
@@ -181,6 +184,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def terminate(self):
 		self._stopTimer("_viewerTimer")
 		self._stopTimer("_monitorTimer")
+		for attributeName in ("_monitorDialog", "_resultDialog"):
+			dialog = getattr(self, attributeName, None)
+			if dialog:
+				dialog.Destroy()
+				setattr(self, attributeName, None)
 		self._soundPlayer.terminate()
 		super().terminate()
 
@@ -201,7 +209,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return
 		self._stopTimer("_viewerTimer")
 		self._viewerTimer = core.callLater(
-			_DOUBLE_PRESS_DELAY_MS,
+			int(config.conf["keyboard"]["multiPressTimeout"]) + _DOUBLE_PRESS_GRACE_MS,
 			self._openViewer,
 		)
 
@@ -286,18 +294,25 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		)
 
 	def _configureMonitoring(self):
+		if self._monitorDialog:
+			self._monitorDialog.Raise()
+			return
 		provider, title = _findTerminalProvider()
 		if provider is None:
 			ui.message(
 				_("Start monitoring from Command Prompt, PowerShell, or Windows Terminal."),
 			)
 			return
-		options = showMonitorDialog()
-		if not options:
-			return
-		if not options["keyword"]:
-			ui.message(_("Enter text to monitor."))
-			return
+		self._monitorDialog = showMonitorDialog(
+			lambda options: self._startMonitoring(provider, title, options),
+			self._monitorDialogClosed,
+		)
+
+	def _monitorDialogClosed(self):
+		self._monitorDialog = None
+
+	def _startMonitoring(self, provider, title, options):
+		self._monitorDialog = None
 		cursor = _makeEndCursor(provider)
 		if cursor is None:
 			ui.message(_("This terminal does not support background text monitoring."))
@@ -382,13 +397,25 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if not monitor["results"]:
 			ui.message(_("Monitoring stopped. No matching terminal text was detected."))
 			return
-		result = chooseDetectionResult(monitor["results"])
-		if result:
-			self._captureAndOpen(
-				monitor["provider"],
-				monitor["title"],
-				detectedLine=result["line"],
-			)
+		if self._resultDialog:
+			self._resultDialog.Raise()
+			return
+		self._resultDialog = showDetectionResults(
+			monitor["results"],
+			lambda result: self._openDetectionResult(monitor, result),
+			self._resultDialogClosed,
+		)
+
+	def _resultDialogClosed(self):
+		self._resultDialog = None
+
+	def _openDetectionResult(self, monitor, result):
+		self._resultDialog = None
+		self._captureAndOpen(
+			monitor["provider"],
+			monitor["title"],
+			detectedLine=result["line"],
+		)
 
 	def _stopTimer(self, attributeName):
 		timer = getattr(self, attributeName, None)

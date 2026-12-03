@@ -14,12 +14,14 @@ LIFETIME_CONTINUOUS = "continuous"
 
 
 class MonitorDialog(wx.Dialog):
-	def __init__(self, parent):
+	def __init__(self, parent, onSubmit, onClose):
 		super().__init__(
 			parent,
 			title=_("Monitor terminal output"),
 			style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
 		)
+		self._onSubmit = onSubmit
+		self._onClose = onClose
 		mainSizer = wx.BoxSizer(wx.VERTICAL)
 		helper = guiHelper.BoxSizerHelper(self, orientation=wx.VERTICAL)
 
@@ -57,6 +59,9 @@ class MonitorDialog(wx.Dialog):
 		mainSizer.Add(buttonSizer, flag=wx.EXPAND | wx.ALL, border=10)
 		self.SetSizerAndFit(mainSizer)
 		self.CentreOnScreen()
+		self.Bind(wx.EVT_BUTTON, self._handleOk, id=wx.ID_OK)
+		self.Bind(wx.EVT_BUTTON, self._handleClose, id=wx.ID_CANCEL)
+		self.Bind(wx.EVT_CLOSE, self._handleClose)
 		self.keyword.SetFocus()
 
 	def getOptions(self):
@@ -71,39 +76,83 @@ class MonitorDialog(wx.Dialog):
 			"showAutomatically": self.showAutomatically.IsChecked(),
 		}
 
+	def _handleOk(self, event):
+		options = self.getOptions()
+		if not options["keyword"]:
+			self.keyword.SetFocus()
+			wx.Bell()
+			return
+		self._finish()
+		self._onSubmit(options)
 
-def showMonitorDialog():
-	gui.mainFrame.prePopup()
-	try:
-		dialog = MonitorDialog(gui.mainFrame)
-		try:
-			if dialog.ShowModal() != wx.ID_OK:
-				return None
-			return dialog.getOptions()
-		finally:
-			dialog.Destroy()
-	finally:
-		gui.mainFrame.postPopup()
+	def _handleClose(self, event):
+		self._finish()
+		self._onClose()
+
+	def _finish(self):
+		self.Unbind(wx.EVT_CLOSE)
+		self.Hide()
+		self.Destroy()
 
 
-def chooseDetectionResult(results):
-	choices = [
-		_("{number}. {line}").format(number=index + 1, line=result["line"])
-		for index, result in enumerate(results)
-	]
-	gui.mainFrame.prePopup()
-	try:
-		dialog = wx.SingleChoiceDialog(
-			gui.mainFrame,
+class DetectionResultsDialog(wx.SingleChoiceDialog):
+	def __init__(self, parent, results, onSelect, onClose):
+		self._results = results
+		self._onSelect = onSelect
+		self._onClose = onClose
+		choices = [
+			_("{number}. {line}").format(number=index + 1, line=result["line"])
+			for index, result in enumerate(results)
+		]
+		super().__init__(
+			parent,
 			_("Select a detected result to open in the terminal viewer."),
 			_("Detected terminal results"),
 			choices,
 		)
-		try:
-			if dialog.ShowModal() != wx.ID_OK:
-				return None
-			return results[dialog.GetSelection()]
-		finally:
-			dialog.Destroy()
+		self.Bind(wx.EVT_BUTTON, self._handleOk, id=wx.ID_OK)
+		self.Bind(wx.EVT_BUTTON, self._handleClose, id=wx.ID_CANCEL)
+		self.Bind(wx.EVT_CLOSE, self._handleClose)
+
+	def _handleOk(self, event):
+		selection = self.GetSelection()
+		if selection == wx.NOT_FOUND:
+			wx.Bell()
+			return
+		result = self._results[selection]
+		self._finish()
+		self._onSelect(result)
+
+	def _handleClose(self, event):
+		self._finish()
+		self._onClose()
+
+	def _finish(self):
+		self.Unbind(wx.EVT_CLOSE)
+		self.Hide()
+		self.Destroy()
+
+
+def showMonitorDialog(onSubmit, onClose):
+	gui.mainFrame.prePopup()
+	try:
+		dialog = MonitorDialog(gui.mainFrame, onSubmit, onClose)
+		dialog.Show()
+		return dialog
+	finally:
+		gui.mainFrame.postPopup()
+
+
+def showDetectionResults(results, onSelect, onClose):
+	gui.mainFrame.prePopup()
+	try:
+		dialog = DetectionResultsDialog(
+			gui.mainFrame,
+			results,
+			onSelect,
+			onClose,
+		)
+		dialog.Show()
+		return dialog
 	finally:
 		gui.mainFrame.postPopup()

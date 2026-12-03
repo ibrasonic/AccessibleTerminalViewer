@@ -29,6 +29,10 @@ Monitoring uses an incremental end-of-buffer cursor. It does not repeatedly
 read and reprocess the complete terminal scrollback. Complete content is
 captured in the background only when a viewer is opened.
 
+Single-press handling waits for NVDA's configured multi-press timeout before
+opening the viewer. This prevents a double press from accidentally starting a
+full capture before the monitoring dialog opens.
+
 Installing AccessibleTerminalViewer automatically schedules the obsolete
 `terminalVirtualView` add-on for removal. Restart NVDA after installation so
 only the current add-on handles NVDA+Shift+V.
