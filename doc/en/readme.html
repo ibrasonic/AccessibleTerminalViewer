@@ -1,68 +1,183 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-	<meta charset="utf-8">
+	<meta charset="utf-8" />
 	<title>AccessibleTerminalViewer</title>
 </head>
 <body>
 	<h1>AccessibleTerminalViewer</h1>
 	<p>
-		AccessibleTerminalViewer presents the currently focused terminal as a structured
-		browse-mode document. It supports Command Prompt, Windows PowerShell,
-		PowerShell, and Windows Terminal.
+		AccessibleTerminalViewer is an NVDA add-on by Ibrahim Badawy that turns
+		terminal scrollback into a structured, navigable document. It supports
+		Command Prompt, Windows PowerShell, PowerShell, and Windows Terminal.
 	</p>
-	<p>Author: Ibrahim Badawy. Last tested with NVDA 2026.3.1.</p>
-	<h2>Opening the view</h2>
 	<p>
-		Place focus in a supported terminal and press NVDA+Shift+V. A browsable
-		document opens containing the terminal text available through Windows
-		accessibility APIs.
+		Minimum NVDA version: 2024.1. Last tested with NVDA 2026.3.1.
+		Version: 1.0.0.
 	</p>
+
+	<h2>Features</h2>
+	<ul>
+		<li>Captures the complete terminal text exposed through Windows accessibility APIs.</li>
+		<li>Turns command prompts into headings.</li>
+		<li>Detects common fixed-width, pipe-delimited, and Unicode-bordered tables.</li>
+		<li>Turns numbered and bulleted output into semantic lists.</li>
+		<li>Preserves other output as preformatted text.</li>
+		<li>Removes blank-only rows, ANSI sequences, invisible padding, and trailing terminal padding.</li>
+		<li>Monitors the configured terminal for new matching text.</li>
+		<li>Provides one-shot and continuous monitoring.</li>
+		<li>Shows detections in a two-pane result browser.</li>
+		<li>Includes local sound cues and GitHub release updates.</li>
+	</ul>
+
+	<h2>Installation</h2>
+	<ol>
+		<li>Download the add-on package from the AccessibleTerminalViewer GitHub Releases page.</li>
+		<li>Open the package and confirm installation in NVDA.</li>
+		<li>Restart NVDA.</li>
+	</ol>
+	<p>
+		Installation schedules the obsolete terminalVirtualView add-on for removal.
+		Restart NVDA so only AccessibleTerminalViewer handles NVDA+Shift+V.
+		Same-version replacement packages must be installed manually because they
+		are not newer updates.
+	</p>
+
+	<h2>Open the structured viewer</h2>
+	<p>
+		Place focus in a supported terminal and press NVDA+Shift+V once.
+		AnalyzingSound plays during capture. ViewerSound plays when the structured
+		viewer opens.
+	</p>
+	<p>
+		A single press waits for NVDA's configured multi-press timeout plus a small
+		safety margin so it can be distinguished from a monitoring double press.
+		The viewer is a snapshot; reopen it after output changes.
+	</p>
+
 	<h2>Navigation</h2>
 	<ul>
-		<li>Press H or Shift+H to move between command prompt lines.</li>
+		<li>H or Shift+H: next or previous command heading.</li>
 		<li>Press T or Shift+T to move between detected tables.</li>
 		<li>Use NVDA's table navigation commands to move between table cells.</li>
-		<li>Press L or I to move to detected lists or list items.</li>
-		<li>Press Escape or activate Close to return to the terminal.</li>
+		<li>L or Shift+L: next or previous list.</li>
+		<li>I or Shift+I: next or previous list item.</li>
+		<li>Ctrl+Shift+C: activate NVDA's Copy control.</li>
+		<li>Escape or Close: return to the terminal.</li>
 	</ul>
-	<h2>Sounds and terminal monitoring</h2>
+	<p>
+		Standard CMD, PowerShell, and common Unix-style prompts are recognized.
+		Table detection depends on the layout exposed by the terminal. Output that
+		cannot be classified safely remains available as preformatted text.
+	</p>
+
+	<h2>Start terminal monitoring</h2>
+	<ol>
+		<li>Focus the terminal to monitor.</li>
+		<li>Press NVDA+Shift+V twice quickly.</li>
+		<li>Enter a keyword, complete line, or other text.</li>
+		<li>Choose Stop after the first detection or Continue and collect results until stopped.</li>
+		<li>Optionally select Show the viewer automatically on the first detection.</li>
+		<li>Activate OK.</li>
+	</ol>
+	<p>
+		Matching is case-insensitive and detects lines that contain the entered text.
+		Existing terminal content becomes the baseline and does not trigger.
+		Only new appearances after monitoring starts are reported. Monitoring is
+		scoped to the terminal where it was configured and is not saved across NVDA
+		restarts.
+	</p>
+	<h3>Monitoring behavior</h3>
 	<ul>
-		<li>A single NVDA+Shift+V plays AnalyzingSound while capturing and ViewerSound when the view opens.</li>
-		<li>Press NVDA+Shift+V twice quickly to monitor the current terminal for new case-insensitive text.</li>
-		<li>Choose whether monitoring stops after one detection or continues collecting results.</li>
-		<li>DetectedSound plays whenever new matching text is found.</li>
-		<li>You can show the viewer automatically on the first result.</li>
-		<li>Double-press NVDA+Shift+V again to stop continuous monitoring.</li>
-		<li>The result browser shows results on the left and complete terminal content on the right.</li>
-		<li>Arrow through results, then press Enter or Focus Content to select the keyword in terminal content.</li>
+		<li>DetectedSound plays when matching output is found.</li>
+		<li>One-shot monitoring stops after the first detection.</li>
+		<li>Automatic display opens the result browser and focuses the first keyword.</li>
+		<li>Continuous monitoring collects results until NVDA+Shift+V is pressed twice again.</li>
+		<li>A single NVDA+Shift+V can open a normal snapshot while continuous monitoring stays active.</li>
+		<li>If no result was collected, NVDA reports that monitoring stopped without a detection.</li>
 	</ul>
 	<p>
-		Monitoring reads only newly appended terminal output. Complete scrollback
-		is captured in the background only when the viewer is opened, keeping NVDA
-		responsive during monitoring. The add-on respects NVDA's configured
-		multi-press timeout so a double press cannot accidentally begin a full
-		capture.
+		Monitoring uses terminal text-change events and an incremental end-of-buffer
+		cursor with a lightweight fallback check. It reads newly appended text rather
+		than repeatedly processing complete scrollback.
 	</p>
-	<h2>Table detection</h2>
+
+	<h2>Detection result browser</h2>
 	<p>
-		The add-on recognizes common PowerShell Format-Table output, pipe-delimited
-		tables, and tables that use Unicode vertical borders. Output that cannot be
-		classified safely remains preformatted. Blank-only terminal rows and invisible
-		terminal padding are removed.
+		The modeless result browser shows detected results on the left and the
+		complete cleaned terminal snapshot on the right.
 	</p>
-	<h2>Notes</h2>
-	<p>
-		The view is a snapshot. Close it and press NVDA+Shift+V again after terminal
-		output changes. Only text exposed by the terminal's accessibility interface
-		can be included. The feature is disabled on secure screens.
-	</p>
+	<ol>
+		<li>Use Up Arrow and Down Arrow in the result list.</li>
+		<li>The selected result updates the keyword selection in terminal content.</li>
+		<li>Press Enter, double-click the result, or activate Focus Content.</li>
+		<li>Focus moves to the content pane and selects the keyword.</li>
+		<li>Navigate around the surrounding terminal text normally.</li>
+		<li>Activate Open Structured Viewer for heading, table, and list navigation.</li>
+	</ol>
+
+	<h2>Sound cues</h2>
+	<ul>
+		<li>AnalyzingSound.mp3: terminal capture started.</li>
+		<li>ViewerSound.mp3: structured viewer opened.</li>
+		<li>DetectedSound.mp3: monitored text detected.</li>
+	</ul>
+	<p>All sounds are bundled and played locally through Windows multimedia support.</p>
+
 	<h2>Updates</h2>
 	<p>
-		AccessibleTerminalViewer checks GitHub Releases shortly after NVDA starts.
-		When a newer version is available, the add-on offers to download, verify,
-		and install it. You can also assign a gesture to Check
-		AccessibleTerminalViewer for updates in NVDA's Input Gestures dialog.
+		Approximately ten seconds after NVDA starts, the add-on checks the latest
+		public GitHub Release. If a newer version is available, it offers to download
+		and install the .nvda-addon package. The downloaded bundle is verified to
+		have the expected add-on name and release version before installation.
+		The unassigned Check AccessibleTerminalViewer for updates command is
+		available under Text Review in NVDA's Input Gestures dialog.
 	</p>
+
+	<h2>Privacy and security</h2>
+	<ul>
+		<li>Terminal content remains on the computer and is not uploaded.</li>
+		<li>Network access is used only for GitHub update checks and downloads.</li>
+		<li>Terminal text is HTML-escaped before semantic markup is added.</li>
+		<li>The add-on is disabled on sign-in, UAC, and other secure screens.</li>
+	</ul>
+
+	<h2>Limitations</h2>
+	<ul>
+		<li>Only text exposed through the terminal accessibility interface can be displayed.</li>
+		<li>Text removed from terminal scrollback cannot be recovered.</li>
+		<li>Flattened visual tables cannot always be reconstructed.</li>
+		<li>The structured viewer is a snapshot, not a live terminal.</li>
+		<li>Monitoring detects newly appended text after monitoring starts.</li>
+	</ul>
+
+	<h2>Troubleshooting</h2>
+	<h3>The terminal is unsupported or the viewer is empty</h3>
+	<ul>
+		<li>Place focus inside the terminal text area.</li>
+		<li>Confirm the application is Command Prompt, PowerShell, or Windows Terminal.</li>
+		<li>Restart NVDA after installing or replacing the package.</li>
+		<li>Confirm only AccessibleTerminalViewer is enabled, not Terminal Virtual View.</li>
+	</ul>
+	<h3>Monitoring does not detect existing text</h3>
+	<p>
+		This is intentional. Existing text is the baseline. Produce the text again
+		after monitoring starts.
+	</p>
+	<h3>A same-version package is not offered as an update</h3>
+	<p>
+		Install the replacement package manually and restart NVDA. Automatic update
+		comparison requires a greater version.
+	</p>
+
+	<h2>Support and license</h2>
+	<ul>
+		<li>Author: Ibrahim Badawy</li>
+		<li>Email: ibrahim.m.badawy@gmail.com</li>
+		<li><a href="https://github.com/ibrasonic/AccessibleTerminalViewer">Source repository</a></li>
+		<li><a href="https://github.com/ibrasonic/AccessibleTerminalViewer/issues">Issue tracker</a></li>
+		<li><a href="https://github.com/ibrasonic/AccessibleTerminalViewer/releases">Releases</a></li>
+		<li>License: GNU General Public License version 2 or later.</li>
+	</ul>
 </body>
 </html>
