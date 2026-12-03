@@ -7,6 +7,7 @@ import threading
 
 import addonHandler
 import api
+import comtypes
 import core
 import globalPluginHandler
 import globalVars
@@ -54,7 +55,7 @@ _TERMINAL_TEXT_WINDOW_CLASSES = {
 }
 _ADDON_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 _SOUND_DIRECTORY = os.path.join(_ADDON_ROOT, "sounds")
-_DOUBLE_PRESS_DELAY_MS = 550
+_DOUBLE_PRESS_DELAY_MS = 400
 _MONITOR_FALLBACK_INTERVAL_MS = 5000
 
 
@@ -102,13 +103,13 @@ def _getText(obj):
 	return (text or "").replace("\0", " ").rstrip()
 
 
-def _captureTerminal():
+def _findTerminalProvider():
 	focus = api.getFocusObject()
 	foreground = api.getForegroundObject()
 	ancestors = list(api.getFocusAncestors())
 	context = [focus, *reversed(ancestors), foreground]
 	if not any(_isTerminalObject(obj) for obj in context):
-		return None, None, None
+		return None, None
 
 	seen = set()
 	candidates = []
@@ -130,14 +131,29 @@ def _captureTerminal():
 				seen.add(id(obj))
 				candidates.append(obj)
 
-	for obj in candidates:
-		text = _getText(obj)
-		if text:
-			title = getattr(foreground, "name", None) or _("Terminal")
-			return text, title, obj
-
 	title = getattr(foreground, "name", None) or _("Terminal")
-	return "", title, candidates[0] if candidates else None
+	return candidates[0] if candidates else None, title
+
+
+def _makeEndCursor(provider):
+	try:
+		cursor = provider.makeTextInfo(textInfos.POSITION_LAST)
+		cursor.collapse(end=True)
+		return cursor
+	except Exception:
+		log.error("Unable to create a terminal monitoring cursor", exc_info=True)
+		return None
+
+
+def _readFromCursor(provider, cursor):
+	try:
+		endCursor = provider.makeTextInfo(textInfos.POSITION_LAST)
+		newTextInfo = cursor.copy()
+		newTextInfo.setEndPoint(endCursor, "endToEnd")
+		return newTextInfo.text or "", endCursor
+	except Exception:
+		log.error("Unable to read incremental terminal output", exc_info=True)
+		return "", _makeEndCursor(provider)
 
 
 def _trustedHtml(html):
@@ -151,6 +167,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		super().__init__(*args, **kwargs)
 		self._updateManager = UpdateManager()
 		self._soundPlayer = SoundPlayer(_SOUND_DIRECTORY)
+		self._capturing = False
 		self._buildingView = False
 		self._viewerTimer = None
 		self._monitorTimer = None
@@ -190,18 +207,45 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def _openViewer(self):
 		self._viewerTimer = None
-		self._soundPlayer.play("AnalyzingSound.mp3")
-		text, title, _provider = _captureTerminal()
-		if text is None:
+		provider, title = _findTerminalProvider()
+		if provider is None:
 			ui.message(
 				_("AccessibleTerminalViewer is available only in Command Prompt, PowerShell, and Windows Terminal."),
 			)
 			return
+		self._captureAndOpen(provider, title)
+
+	def _captureAndOpen(self, provider, title, detectedLine=None):
+		if self._capturing:
+			ui.message(_("Terminal content is already being captured."))
+			return
+		self._capturing = True
+		self._soundPlayer.play("AnalyzingSound.mp3")
+		threading.Thread(
+			target=self._captureWorker,
+			args=(provider, title, detectedLine),
+			name="AccessibleTerminalViewerCapture",
+			daemon=True,
+		).start()
+
+	def _captureWorker(self, provider, title, detectedLine):
+		try:
+			comtypes.CoInitialize()
+			try:
+				text = _getText(provider)
+			finally:
+				comtypes.CoUninitialize()
+		except Exception:
+			log.error("Unable to capture terminal content in the background", exc_info=True)
+			text = ""
+		wx.CallAfter(self._captureFinished, text, title, detectedLine)
+
+	def _captureFinished(self, text, title, detectedLine):
+		self._capturing = False
 		if not text:
 			ui.message(_("No terminal text is available."))
 			return
-
-		self._startDocumentBuild(text, title)
+		self._startDocumentBuild(text, title, detectedLine=detectedLine)
 
 	def _startDocumentBuild(self, text, title, detectedLine=None):
 		if self._buildingView:
@@ -242,9 +286,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		)
 
 	def _configureMonitoring(self):
-		self._soundPlayer.play("AnalyzingSound.mp3")
-		text, title, provider = _captureTerminal()
-		if text is None or provider is None:
+		provider, title = _findTerminalProvider()
+		if provider is None:
 			ui.message(
 				_("Start monitoring from Command Prompt, PowerShell, or Windows Terminal."),
 			)
@@ -255,17 +298,20 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if not options["keyword"]:
 			ui.message(_("Enter text to monitor."))
 			return
-		baseline = _getText(provider) or text
+		cursor = _makeEndCursor(provider)
+		if cursor is None:
+			ui.message(_("This terminal does not support background text monitoring."))
+			return
 		self._monitor = {
 			"provider": provider,
+			"cursor": cursor,
 			"windowHandle": getattr(provider, "windowHandle", None),
 			"title": title,
 			"keyword": options["keyword"],
 			"lifetime": options["lifetime"],
 			"showAutomatically": options["showAutomatically"],
 			"automaticViewShown": False,
-			"previousText": baseline,
-			"latestText": baseline,
+			"observedText": "",
 			"results": [],
 		}
 		self._scheduleMonitorCheck(_MONITOR_FALLBACK_INTERVAL_MS)
@@ -285,15 +331,21 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		monitor = self._monitor
 		if not monitor:
 			return
-		text = _getText(monitor["provider"])
-		if text:
+		newText, cursor = _readFromCursor(
+			monitor["provider"],
+			monitor["cursor"],
+		)
+		if cursor is not None:
+			monitor["cursor"] = cursor
+		if newText:
+			previousText = monitor["observedText"]
+			text = previousText + newText
 			matches = findNewMatchingLines(
-				monitor["previousText"],
+				previousText,
 				text,
 				monitor["keyword"],
 			)
-			monitor["previousText"] = text
-			monitor["latestText"] = text
+			monitor["observedText"] = text
 			if matches:
 				for lineIndex, line in matches:
 					monitor["results"].append(
@@ -309,8 +361,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					and not monitor["automaticViewShown"]
 				):
 					monitor["automaticViewShown"] = True
-					self._startDocumentBuild(
-						text,
+					self._captureAndOpen(
+						monitor["provider"],
 						monitor["title"],
 						detectedLine=firstLine,
 					)
@@ -332,8 +384,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return
 		result = chooseDetectionResult(monitor["results"])
 		if result:
-			self._startDocumentBuild(
-				monitor["latestText"],
+			self._captureAndOpen(
+				monitor["provider"],
 				monitor["title"],
 				detectedLine=result["line"],
 			)

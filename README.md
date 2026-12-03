@@ -25,6 +25,10 @@ The add-on is last tested with **NVDA 2026.3.1**.
   Select any collected result to open the latest complete terminal snapshot at
   that detected line.
 
+Monitoring uses an incremental end-of-buffer cursor. It does not repeatedly
+read and reprocess the complete terminal scrollback. Complete content is
+captured in the background only when a viewer is opened.
+
 Installing AccessibleTerminalViewer automatically schedules the obsolete
 `terminalVirtualView` add-on for removal. Restart NVDA after installation so
 only the current add-on handles NVDA+Shift+V.
