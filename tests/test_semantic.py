@@ -118,6 +118,12 @@ class BuildDocumentTests(unittest.TestCase):
 		self.assertLess(document.index(target), document.index("<h2>Command Prompt</h2>"))
 		self.assertIn("<pre>first\nTARGET complete\nlast</pre>", document)
 
+	def test_clean_text_removes_blank_padding_for_result_browser(self):
+		self.assertEqual(
+			semantic.cleanText("first\u00a0\u00a0\n\u2800\u2800\nsecond   "),
+			"first\nsecond",
+		)
+
 
 if __name__ == "__main__":
 	unittest.main()

@@ -52,6 +52,18 @@ def _hasVisibleContent(line):
 	)
 
 
+def cleanLines(text):
+	return [
+		normalizedLine
+		for line in _normalize(text).split("\n")
+		if _hasVisibleContent(normalizedLine := _normalizeLine(line))
+	]
+
+
+def cleanText(text):
+	return "\n".join(cleanLines(text))
+
+
 def _isPrompt(line):
 	return bool(_PROMPT.match(line.strip()))
 
@@ -158,11 +170,7 @@ def _renderPreformatted(lines):
 
 
 def buildDocument(text, title, detectedLine=None):
-	lines = [
-		normalizedLine
-		for line in _normalize(text).split("\n")
-		if _hasVisibleContent(normalizedLine := _normalizeLine(line))
-	]
+	lines = cleanLines(text)
 	parts = [
 		"<!DOCTYPE html><html><head><meta charset=\"utf-8\">",
 		"<style>h1,h2,pre,table,ul,ol{margin-top:0;margin-bottom:0}</style>",

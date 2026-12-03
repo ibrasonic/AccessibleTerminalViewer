@@ -22,8 +22,10 @@ The add-on is last tested with **NVDA 2026.3.1**.
 - Optionally show the viewer automatically on the first detection. The detected
   line is placed first so NVDA starts at that result.
 - To stop continuous monitoring, press **NVDA+Shift+V twice quickly** again.
-  Select any collected result to open the latest complete terminal snapshot at
-  that detected line.
+  A two-pane result browser opens with detected results on the left and the
+  complete cleaned terminal content on the right. Arrow through results to
+  update the highlighted match. Press Enter or Focus Content to move NVDA to
+  the keyword in the content. Open Structured Viewer remains available.
 
 Monitoring uses an incremental end-of-buffer cursor. It does not repeatedly
 read and reprocess the complete terminal scrollback. Complete content is

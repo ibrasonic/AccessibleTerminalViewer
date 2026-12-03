@@ -24,7 +24,7 @@ from .monitorDialog import (
 	showDetectionResults,
 	showMonitorDialog,
 )
-from .semantic import buildDocument
+from .semantic import buildDocument, cleanText
 from .sounds import SoundPlayer
 from .updater import UpdateManager
 
@@ -224,19 +224,30 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._captureAndOpen(provider, title)
 
 	def _captureAndOpen(self, provider, title, detectedLine=None):
+		self._captureText(
+			provider,
+			lambda text: self._startDocumentBuild(
+				text,
+				title,
+				detectedLine=detectedLine,
+			),
+		)
+
+	def _captureText(self, provider, onCaptured):
 		if self._capturing:
 			ui.message(_("Terminal content is already being captured."))
-			return
+			return False
 		self._capturing = True
 		self._soundPlayer.play("AnalyzingSound.mp3")
 		threading.Thread(
 			target=self._captureWorker,
-			args=(provider, title, detectedLine),
+			args=(provider, onCaptured),
 			name="AccessibleTerminalViewerCapture",
 			daemon=True,
 		).start()
+		return True
 
-	def _captureWorker(self, provider, title, detectedLine):
+	def _captureWorker(self, provider, onCaptured):
 		try:
 			comtypes.CoInitialize()
 			try:
@@ -246,14 +257,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		except Exception:
 			log.error("Unable to capture terminal content in the background", exc_info=True)
 			text = ""
-		wx.CallAfter(self._captureFinished, text, title, detectedLine)
+		wx.CallAfter(self._captureFinished, text, onCaptured)
 
-	def _captureFinished(self, text, title, detectedLine):
+	def _captureFinished(self, text, onCaptured):
 		self._capturing = False
 		if not text:
 			ui.message(_("No terminal text is available."))
 			return
-		self._startDocumentBuild(text, title, detectedLine=detectedLine)
+		onCaptured(text)
 
 	def _startDocumentBuild(self, text, title, detectedLine=None):
 		if self._buildingView:
@@ -370,16 +381,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 						},
 					)
 				self._soundPlayer.play("DetectedSound.mp3")
-				firstLine = matches[0][1]
 				if (
 					monitor["showAutomatically"]
 					and not monitor["automaticViewShown"]
 				):
 					monitor["automaticViewShown"] = True
-					self._captureAndOpen(
-						monitor["provider"],
-						monitor["title"],
-						detectedLine=firstLine,
+					self._captureResults(
+						monitor,
+						autoFocusContent=True,
 					)
 				if monitor["lifetime"] != LIFETIME_CONTINUOUS:
 					self._stopMonitoring(showResults=False)
@@ -398,22 +407,43 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			ui.message(_("Monitoring stopped. No matching terminal text was detected."))
 			return
 		if self._resultDialog:
-			self._resultDialog.Raise()
-			return
+			self._resultDialog.Destroy()
+			self._resultDialog = None
+		self._captureResults(monitor, autoFocusContent=False)
+
+	def _captureResults(self, monitor, autoFocusContent):
+		self._captureText(
+			monitor["provider"],
+			lambda text: self._showResultsDialog(
+				monitor,
+				text,
+				autoFocusContent,
+			),
+		)
+
+	def _showResultsDialog(self, monitor, text, autoFocusContent):
+		if self._resultDialog:
+			self._resultDialog.Destroy()
 		self._resultDialog = showDetectionResults(
 			monitor["results"],
-			lambda result: self._openDetectionResult(monitor, result),
+			cleanText(text),
+			monitor["keyword"],
+			lambda result: self._openDetectionResult(
+				text,
+				monitor["title"],
+				result,
+			),
 			self._resultDialogClosed,
+			autoFocusContent=autoFocusContent,
 		)
 
 	def _resultDialogClosed(self):
 		self._resultDialog = None
 
-	def _openDetectionResult(self, monitor, result):
-		self._resultDialog = None
-		self._captureAndOpen(
-			monitor["provider"],
-			monitor["title"],
+	def _openDetectionResult(self, text, title, result):
+		self._startDocumentBuild(
+			text,
+			title,
 			detectedLine=result["line"],
 		)
 

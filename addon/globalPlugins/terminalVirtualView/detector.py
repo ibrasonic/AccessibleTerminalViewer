@@ -41,7 +41,7 @@ def findNewMatchingLines(previous, current, keyword):
 	results = []
 	offset = searchStart
 	for line in current[searchStart:].splitlines(keepends=True):
-		lineWithoutBreak = line.rstrip("\r\n")
+		lineWithoutBreak = line.rstrip()
 		lineFolded = lineWithoutBreak.casefold()
 		matchOffset = lineFolded.find(keywordFolded)
 		while matchOffset >= 0:
