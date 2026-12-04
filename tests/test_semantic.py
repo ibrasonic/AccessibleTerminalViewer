@@ -133,13 +133,15 @@ class BuildDocumentTests(unittest.TestCase):
 			autoFocus=True,
 		)
 
-		self.assertIn('href="#detectedResult0"', document)
-		self.assertIn('href="#detectedResult1"', document)
+		self.assertEqual(document.count('<span role="link" tabindex="0"'), 2)
+		self.assertNotIn('href="#detectedResult', document)
+		self.assertNotIn("location.hash=", document)
 		self.assertIn('data-atv-result-target="detectedResult0"', document)
+		self.assertIn('aria-controls="detectedResult0"', document)
 		self.assertIn("getElementById('detectedResult0')", document)
-		self.assertIn("getElementById('detectedResult1')", document)
-		self.assertEqual(document.count("target.focus()"), 3)
-		self.assertEqual(document.count("target.scrollIntoView()"), 2)
+		self.assertNotIn("getElementById('detectedResult1')", document)
+		self.assertEqual(document.count("target.focus()"), 1)
+		self.assertNotIn("target.scrollIntoView()", document)
 		self.assertNotIn("window.getSelection()", document)
 		self.assertIn(
 			'role="region" aria-label="AccessibleTerminalViewer result 2"><mark>target</mark>',

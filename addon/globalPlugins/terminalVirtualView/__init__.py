@@ -162,9 +162,16 @@ def _readFromCursor(provider, cursor):
 
 
 def _resultTargetIdFromLink(obj):
+	for attributeName in ("data-atv-result-target", "aria-controls"):
+		try:
+			targetId = obj.HTMLAttributes[attributeName]
+		except (AttributeError, LookupError, RuntimeError, comtypes.COMError):
+			targetId = None
+		if targetId:
+			return targetId
 	try:
-		targetId = obj.HTMLAttributes["data-atv-result-target"]
-	except (AttributeError, LookupError, RuntimeError, comtypes.COMError):
+		targetId = obj.ariaProperties.get("controls")
+	except (AttributeError, RuntimeError, comtypes.COMError):
 		targetId = None
 	if targetId:
 		return targetId

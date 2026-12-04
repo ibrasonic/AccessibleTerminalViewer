@@ -315,16 +315,12 @@ def buildResultsDocument(text, title, results, keyword, autoFocus=False):
 		structuredBody = structuredBody.replace(marker, replacement, 1)
 	resultLinks = "".join(
 		(
-			f'<li><a href="#detectedResult{index}" '
+			'<li><span role="link" tabindex="0" '
 			f'data-atv-result-target="detectedResult{index}" '
-			"onclick=\"event.preventDefault();event.stopPropagation();"
-			f"var target=document.getElementById('detectedResult{index}');"
-			"if(target){"
-			f"location.hash='detectedResult{index}';"
-			"target.focus();target.scrollIntoView();"
-			"}return false;\">"
+			f'aria-controls="detectedResult{index}" '
+			'onclick="event.preventDefault();event.stopPropagation();return false;">'
 			f"{escape(keyword)}"
-			"</a></li>"
+			"</span></li>"
 		)
 		for index in anchoredResults
 	)
@@ -335,7 +331,7 @@ def buildResultsDocument(text, title, results, keyword, autoFocus=False):
 			"<script>"
 			"window.addEventListener('load',function(){"
 			f"var target=document.getElementById('{firstResultId}');"
-			f"if(target){{target.focus();location.hash='{firstResultId}';}}"
+			"if(target){target.focus();}"
 			"});"
 			"</script>"
 		)
