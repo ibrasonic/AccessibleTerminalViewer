@@ -57,6 +57,7 @@ _ADDON_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."
 _SOUND_DIRECTORY = os.path.join(_ADDON_ROOT, "sounds")
 _DOUBLE_PRESS_GRACE_MS = 75
 _MONITOR_FALLBACK_INTERVAL_MS = 5000
+_MONITOR_EVENT_INTERVAL_MS = 25
 _RESULT_TARGET_NAME_PREFIX = "AccessibleTerminalViewer result "
 
 
@@ -172,6 +173,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._buildingView = False
 		self._viewerTimer = None
 		self._monitorTimer = None
+		self._monitorEventTimer = None
 		self._monitor = None
 		self._monitorDialog = None
 		self._updateTimer = core.callLater(
@@ -183,6 +185,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def terminate(self):
 		self._stopTimer("_viewerTimer")
 		self._stopTimer("_monitorTimer")
+		self._stopTimer("_monitorEventTimer")
 		for attributeName in ("_monitorDialog",):
 			dialog = getattr(self, attributeName, None)
 			if dialog:
@@ -339,20 +342,36 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			"observedText": "",
 			"results": [],
 		}
-		self._scheduleMonitorCheck(_MONITOR_FALLBACK_INTERVAL_MS)
+		self._scheduleMonitorFallback()
 		ui.message(
 			_("Monitoring this terminal for: {keyword}").format(
 				keyword=options["keyword"],
 			),
 		)
 
-	def _scheduleMonitorCheck(self, delay):
-		self._stopTimer("_monitorTimer")
-		if self._monitor:
-			self._monitorTimer = core.callLater(delay, self._checkMonitor)
+	def _scheduleMonitorFallback(self):
+		if self._monitor and self._monitorTimer is None:
+			self._monitorTimer = core.callLater(
+				_MONITOR_FALLBACK_INTERVAL_MS,
+				self._runFallbackMonitorCheck,
+			)
+
+	def _runFallbackMonitorCheck(self):
+		self._monitorTimer = None
+		self._checkMonitor()
+
+	def _scheduleMonitorEventCheck(self):
+		if self._monitor and self._monitorEventTimer is None:
+			self._monitorEventTimer = core.callLater(
+				_MONITOR_EVENT_INTERVAL_MS,
+				self._runMonitorEventCheck,
+			)
+
+	def _runMonitorEventCheck(self):
+		self._monitorEventTimer = None
+		self._checkMonitor()
 
 	def _checkMonitor(self):
-		self._monitorTimer = None
 		monitor = self._monitor
 		if not monitor:
 			return
@@ -392,12 +411,13 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				if monitor["lifetime"] != LIFETIME_CONTINUOUS:
 					self._stopMonitoring(showResults=False)
 					return
-		self._scheduleMonitorCheck(_MONITOR_FALLBACK_INTERVAL_MS)
+		self._scheduleMonitorFallback()
 
 	def _stopMonitoring(self, showResults):
 		monitor = self._monitor
 		self._monitor = None
 		self._stopTimer("_monitorTimer")
+		self._stopTimer("_monitorEventTimer")
 		if not monitor:
 			return
 		if not showResults:
@@ -464,10 +484,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return
 		windowHandle = getattr(obj, "windowHandle", None)
 		if (
-			monitor["windowHandle"] is not None
-			and windowHandle == monitor["windowHandle"]
+			monitor["windowHandle"] is None
+			or windowHandle == monitor["windowHandle"]
 		):
-			self._scheduleMonitorCheck(250)
+			self._scheduleMonitorEventCheck()
 
 	def event_gainFocus(self, obj, nextHandler):
 		nextHandler()

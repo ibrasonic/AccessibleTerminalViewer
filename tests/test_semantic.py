@@ -144,6 +144,10 @@ class BuildDocumentTests(unittest.TestCase):
 			'role="region" aria-label="AccessibleTerminalViewer result 2"><mark>target</mark>',
 			document,
 		)
+		self.assertIn(
+			'<td>item</td><td><span id="detectedResult1"',
+			document,
+		)
 		self.assertEqual(document.count("<h1>Detected results</h1>"), 1)
 		self.assertNotIn('aria-label="Detected results"', document)
 		self.assertIn('id="detectedResult0"', document)
@@ -160,7 +164,18 @@ class BuildDocumentTests(unittest.TestCase):
 
 		anchor = 'id="detectedResult0"'
 		self.assertGreater(document.index(anchor), document.index("C:\\&gt; run"))
-		self.assertNotIn(f"{anchor}>old", document)
+		self.assertGreater(document.index(anchor), document.index("new ", document.index("C:\\&gt; run")))
+
+	def test_result_is_not_rendered_separately_when_content_is_gone(self):
+		document = semantic.buildResultsDocument(
+			"C:\\> current\ncurrent output",
+			"Command Prompt",
+			[{"line": "old target"}],
+			"target",
+		)
+
+		self.assertNotIn("detectedResult0", document)
+		self.assertNotIn("old target", document)
 
 
 if __name__ == "__main__":

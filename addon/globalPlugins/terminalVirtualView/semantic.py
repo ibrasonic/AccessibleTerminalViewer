@@ -176,71 +176,52 @@ def _resultTargetAttributes(index):
 	)
 
 
-def _highlightResultLine(line, keyword, index):
-	match = re.search(re.escape(keyword), line, re.IGNORECASE)
-	attributes = _resultTargetAttributes(index)
-	if not match:
-		return (
-			f"<span {attributes}>"
-			f"{escape(line)}"
-			"</span>"
-		)
-	return (
-		f"<span {attributes}>"
-		f"{escape(line[:match.start()])}"
-		f"<mark>{escape(line[match.start():match.end()])}</mark>"
-		f"{escape(line[match.end():])}"
-		"</span>"
-	)
-
-
-def _annotateResults(structuredBody, results, keyword):
-	foldedBody = structuredBody.casefold()
-	searchEnd = len(structuredBody)
-	fallbackAnchors = []
+def _markResultOccurrences(text, results, keyword):
+	lines = cleanLines(text)
+	searchEnd = len(lines)
+	replacements = {}
+	anchoredResults = []
+	usedMarkers = set()
 	for index in range(len(results) - 1, -1, -1):
-		result = results[index]
-		line = _normalizeLine(result["line"])
-		escapedLine = escape(line)
-		position = foldedBody.rfind(
-			escapedLine.casefold(),
-			0,
-			searchEnd,
+		resultLine = _normalizeLine(results[index]["line"])
+		lineIndex = next(
+			(
+				candidate
+				for candidate in range(searchEnd - 1, -1, -1)
+				if lines[candidate].casefold() == resultLine.casefold()
+			),
+			None,
 		)
-		if position >= 0:
-			replacement = _highlightResultLine(line, keyword, index)
-			structuredBody = (
-				structuredBody[:position]
-				+ replacement
-				+ structuredBody[position + len(escapedLine):]
-			)
-			searchEnd = position
+		if lineIndex is None:
 			continue
-
-		escapedKeyword = escape(keyword)
-		position = foldedBody.rfind(
-			escapedKeyword.casefold(),
-			0,
-			searchEnd,
-		)
-		if position >= 0:
-			replacement = (
-				f"<span {_resultTargetAttributes(index)}><mark>"
-				f"{structuredBody[position:position + len(escapedKeyword)]}"
-				"</mark></span>"
-			)
-			structuredBody = (
-				structuredBody[:position]
-				+ replacement
-				+ structuredBody[position + len(escapedKeyword):]
-			)
-			searchEnd = position
+		match = re.search(re.escape(keyword), lines[lineIndex], re.IGNORECASE)
+		if not match:
 			continue
-
-		fallbackAnchors.append(
-			f"<p {_resultTargetAttributes(index)}>{escape(line)}</p>",
+		marker = next(
+			(
+				chr(codePoint)
+				for codePoint in range(0xE000, 0xF8FF + 1)
+				if chr(codePoint) not in text and chr(codePoint) not in usedMarkers
+			),
+			None,
 		)
-	return "".join(reversed(fallbackAnchors)) + structuredBody
+		if marker is None:
+			raise RuntimeError("Too many detected results to mark")
+		usedMarkers.add(marker)
+		markerText = marker * (match.end() - match.start())
+		matchedText = lines[lineIndex][match.start():match.end()]
+		lines[lineIndex] = (
+			lines[lineIndex][:match.start()]
+			+ markerText
+			+ lines[lineIndex][match.end():]
+		)
+		replacements[markerText] = (
+			f"<span {_resultTargetAttributes(index)}>"
+			f"<mark>{escape(matchedText)}</mark></span>"
+		)
+		anchoredResults.append(index)
+		searchEnd = lineIndex
+	return "\n".join(lines), replacements, list(reversed(anchoredResults))
 
 
 def buildDocument(text, title, detectedLine=None):
@@ -321,14 +302,17 @@ def buildDocument(text, title, detectedLine=None):
 
 
 def buildResultsDocument(text, title, results, keyword, autoFocus=False):
-	document = buildDocument(text, title)
-	mainStart = document.index("<main>") + len("<main>")
-	mainEnd = document.rindex("</main>")
-	structuredBody = _annotateResults(
-		document[mainStart:mainEnd],
+	markedText, replacements, anchoredResults = _markResultOccurrences(
+		text,
 		results,
 		keyword,
 	)
+	document = buildDocument(markedText, title)
+	mainStart = document.index("<main>") + len("<main>")
+	mainEnd = document.rindex("</main>")
+	structuredBody = document[mainStart:mainEnd]
+	for marker, replacement in replacements.items():
+		structuredBody = structuredBody.replace(marker, replacement, 1)
 	resultLinks = "".join(
 		(
 			f'<li><a href="#detectedResult{index}" '
@@ -341,15 +325,16 @@ def buildResultsDocument(text, title, results, keyword, autoFocus=False):
 			f"{escape(keyword)}"
 			"</a></li>"
 		)
-		for index, _result in enumerate(results)
+		for index in anchoredResults
 	)
 	autoFocusScript = ""
-	if autoFocus and results:
+	if autoFocus and anchoredResults:
+		firstResultId = f"detectedResult{anchoredResults[0]}"
 		autoFocusScript = (
 			"<script>"
 			"window.addEventListener('load',function(){"
-			"var target=document.getElementById('detectedResult0');"
-			"if(target){target.focus();location.hash='detectedResult0';}"
+			f"var target=document.getElementById('{firstResultId}');"
+			f"if(target){{target.focus();location.hash='{firstResultId}';}}"
 			"});"
 			"</script>"
 		)

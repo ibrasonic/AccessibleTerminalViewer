@@ -35,6 +35,12 @@ class ResponsivenessTests(unittest.TestCase):
 		self.assertIn("_readFromCursor(", source)
 		self.assertNotIn('text = _getText(monitor["provider"])', source)
 
+	def test_text_change_detection_is_short_throttled_not_debounced(self):
+		source = PLUGIN_PATH.read_text(encoding="utf-8")
+		self.assertIn("_MONITOR_EVENT_INTERVAL_MS = 25", source)
+		self.assertIn("if self._monitor and self._monitorEventTimer is None:", source)
+		self.assertNotIn("_scheduleMonitorCheck(250)", source)
+
 	def test_result_focus_moves_nvda_browse_cursor(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
 		self.assertIn("treeInterceptor.makeTextInfo(obj)", source)
