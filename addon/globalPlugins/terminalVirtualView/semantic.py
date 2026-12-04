@@ -17,6 +17,8 @@ _PROMPT = re.compile(
 	r")$",
 	re.IGNORECASE,
 )
+_KALI_PROMPT_TOP = re.compile(r"^\s*┌──\([^)]+\)-\[[^\]]+\]\s*$")
+_KALI_PROMPT_COMMAND = re.compile(r"^\s*└─[$#](?:\s.*)?$")
 _LIST_ITEM = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)(.+)$")
 _NUMBERED_LIST_ITEM = re.compile(r"^\s*\d+[.)]\s+(.+)$")
 _SEPARATOR_CELL = re.compile(r"^\s*:?[=\-─—]{2,}:?\s*$")
@@ -65,7 +67,10 @@ def cleanText(text):
 
 
 def _isPrompt(line):
-	return bool(_PROMPT.match(line.strip()))
+	return bool(
+		_PROMPT.match(line.strip())
+		or _KALI_PROMPT_COMMAND.match(line)
+	)
 
 
 def _splitPipeRow(line):
@@ -251,6 +256,18 @@ def buildDocument(text, title, detectedLine=None):
 
 	while index < len(lines):
 		line = lines[index]
+		if (
+			_KALI_PROMPT_TOP.match(line)
+			and index + 1 < len(lines)
+			and _KALI_PROMPT_COMMAND.match(lines[index + 1])
+		):
+			flushPlainLines()
+			parts.append(
+				f"<h2>{escape(line.strip())}<br>"
+				f"{escape(lines[index + 1].strip())}</h2>",
+			)
+			index += 2
+			continue
 		if _isPrompt(line):
 			flushPlainLines()
 			parts.append(f"<h2>{escape(line.strip())}</h2>")

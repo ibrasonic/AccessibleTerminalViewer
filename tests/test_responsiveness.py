@@ -41,6 +41,7 @@ class ResponsivenessTests(unittest.TestCase):
 	def test_monitoring_consumes_live_terminal_notifications(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
 		self.assertIn("def event_UIA_notification(", source)
+		self.assertIn("_sameTerminalContext(monitor", source)
 		self.assertIn('monitor["usesNotifications"] = True', source)
 		self.assertIn('monitor["notificationChunks"].append(displayString)', source)
 		self.assertIn("findStreamMatchingLines(", source)

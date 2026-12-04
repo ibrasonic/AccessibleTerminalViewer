@@ -36,6 +36,29 @@ def loadGetText():
 	return namespace["_getText"]
 
 
+def loadTerminalContextFunctions():
+	tree = ast.parse(PLUGIN_PATH.read_text(encoding="utf-8"))
+	names = {
+		"_objectIdentity",
+		"_isTerminalObject",
+		"_topLevelWindowHandle",
+		"_sameTerminalContext",
+	}
+	functions = [
+		node
+		for node in tree.body
+		if isinstance(node, ast.FunctionDef) and node.name in names
+	]
+	module = ast.Module(body=functions, type_ignores=[])
+	namespace = {
+		"_TERMINAL_APP_NAMES": {"windowsterminal"},
+		"_TERMINAL_WINDOW_CLASSES": {"termcontrol"},
+		"comtypes": SimpleNamespace(COMError=RuntimeError),
+	}
+	exec(compile(module, str(PLUGIN_PATH), "exec"), namespace)
+	return namespace
+
+
 class CaptureTests(unittest.TestCase):
 	def test_reads_entire_document_range(self):
 		positions = []
@@ -66,6 +89,51 @@ class CaptureTests(unittest.TestCase):
 
 		self.assertEqual(loadGetText()(provider), "fallback buffer")
 		self.assertEqual(expandedUnits, ["story"])
+
+	def test_terminal_context_accepts_different_children_of_same_window(self):
+		functions = loadTerminalContextFunctions()
+		appModule = SimpleNamespace(appName="windowsterminal")
+		root = SimpleNamespace(windowHandle=100, simpleParent=None)
+		provider = SimpleNamespace(
+			windowHandle=10,
+			simpleParent=root,
+			appModule=appModule,
+			processID=200,
+			windowClassName="termcontrol",
+		)
+		notification = SimpleNamespace(
+			windowHandle=20,
+			simpleParent=root,
+			appModule=appModule,
+			processID=200,
+			windowClassName="termcontrol",
+		)
+
+		self.assertTrue(
+			functions["_sameTerminalContext"](provider, notification),
+		)
+
+	def test_terminal_context_rejects_another_terminal_window(self):
+		functions = loadTerminalContextFunctions()
+		appModule = SimpleNamespace(appName="windowsterminal")
+		provider = SimpleNamespace(
+			windowHandle=10,
+			simpleParent=SimpleNamespace(windowHandle=100, simpleParent=None),
+			appModule=appModule,
+			processID=200,
+			windowClassName="termcontrol",
+		)
+		notification = SimpleNamespace(
+			windowHandle=20,
+			simpleParent=SimpleNamespace(windowHandle=101, simpleParent=None),
+			appModule=appModule,
+			processID=200,
+			windowClassName="termcontrol",
+		)
+
+		self.assertFalse(
+			functions["_sameTerminalContext"](provider, notification),
+		)
 
 
 if __name__ == "__main__":

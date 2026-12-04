@@ -76,6 +76,48 @@ def _isTerminalObject(obj):
 	return appName in _TERMINAL_APP_NAMES or windowClassName in _TERMINAL_WINDOW_CLASSES
 
 
+def _topLevelWindowHandle(obj):
+	handle = getattr(obj, "windowHandle", None)
+	seen = set()
+	while obj is not None and id(obj) not in seen:
+		seen.add(id(obj))
+		try:
+			parent = getattr(obj, "simpleParent", None)
+		except (AttributeError, RuntimeError, comtypes.COMError):
+			break
+		if parent is None:
+			break
+		obj = parent
+		parentHandle = getattr(obj, "windowHandle", None)
+		if parentHandle:
+			handle = parentHandle
+	return handle
+
+
+def _sameTerminalContext(provider, obj):
+	if obj is provider:
+		return True
+	providerHandle = getattr(provider, "windowHandle", None)
+	objectHandle = getattr(obj, "windowHandle", None)
+	if providerHandle and providerHandle == objectHandle:
+		return True
+	providerRoot = _topLevelWindowHandle(provider)
+	objectRoot = _topLevelWindowHandle(obj)
+	if providerRoot and objectRoot:
+		return providerRoot == objectRoot
+	providerAppName, _ = _objectIdentity(provider)
+	objectAppName, _ = _objectIdentity(obj)
+	providerProcess = getattr(provider, "processID", None)
+	objectProcess = getattr(obj, "processID", None)
+	return (
+		bool(providerAppName)
+		and providerAppName == objectAppName
+		and providerProcess is not None
+		and providerProcess == objectProcess
+		and _isTerminalObject(obj)
+	)
+
+
 def _iterDescendants(root):
 	queue = deque([root])
 	seen = set()
@@ -602,11 +644,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return
 		if monitor["usesNotifications"]:
 			return
-		windowHandle = getattr(obj, "windowHandle", None)
-		if (
-			monitor["windowHandle"] is None
-			or windowHandle == monitor["windowHandle"]
-		):
+		if _sameTerminalContext(monitor["provider"], obj):
 			self._scheduleMonitorEventCheck()
 
 	def event_UIA_notification(
@@ -621,12 +659,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		monitor = self._monitor
 		if not monitor or not displayString:
 			return
-		windowHandle = getattr(obj, "windowHandle", None)
-		if (
-			monitor["windowHandle"] is not None
-			and windowHandle != monitor["windowHandle"]
-		):
+		if not _sameTerminalContext(monitor["provider"], obj):
 			return
+		if not monitor["usesNotifications"]:
+			log.info("Monitoring live Windows Terminal output notifications")
 		monitor["usesNotifications"] = True
 		monitor["notificationChunks"].append(displayString)
 		matches, pendingLine = findStreamMatchingLines(

@@ -40,6 +40,27 @@ class BuildDocumentTests(unittest.TestCase):
 		self.assertIn("<h2>C:\\Users\\t-ibadawy&gt;dir</h2>", document)
 		self.assertIn("<h2>C:\\Users\\t-ibadawy&gt;pwd</h2>", document)
 
+	def test_kali_root_and_user_prompts_become_headings(self):
+		document = semantic.buildDocument(
+			"┌──(root㉿kali)-[/home/kali]\n"
+			"└─# apt update\n"
+			"package output\n"
+			"┌──(kali㉿kali)-[~]\n"
+			"└─$ whoami\n"
+			"kali",
+			"SSH",
+		)
+
+		self.assertIn(
+			"<h2>┌──(root㉿kali)-[/home/kali]<br>└─# apt update</h2>",
+			document,
+		)
+		self.assertIn(
+			"<h2>┌──(kali㉿kali)-[~]<br>└─$ whoami</h2>",
+			document,
+		)
+		self.assertIn("<pre>package output</pre>", document)
+
 	def test_powershell_fixed_width_output_becomes_table(self):
 		document = semantic.buildDocument(
 			"PS C:\\> Get-Process\n"
