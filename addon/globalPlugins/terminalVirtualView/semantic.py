@@ -170,10 +170,7 @@ def _renderPreformatted(lines):
 
 
 def _resultTargetAttributes(index):
-	return (
-		f'id="detectedResult{index}" tabindex="0" role="region" '
-		f'aria-label="AccessibleTerminalViewer result {index + 1}"'
-	)
+	return f'id="detectedResult{index}" tabindex="0"'
 
 
 def _markResultOccurrences(text, results, keyword):

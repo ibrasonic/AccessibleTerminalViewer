@@ -143,10 +143,8 @@ class BuildDocumentTests(unittest.TestCase):
 		self.assertEqual(document.count("target.focus()"), 1)
 		self.assertNotIn("target.scrollIntoView()", document)
 		self.assertNotIn("window.getSelection()", document)
-		self.assertIn(
-			'role="region" aria-label="AccessibleTerminalViewer result 2"><mark>target</mark>',
-			document,
-		)
+		self.assertIn('id="detectedResult1" tabindex="0"><mark>target</mark>', document)
+		self.assertNotIn("AccessibleTerminalViewer result", document)
 		self.assertIn(
 			'<td>item</td><td><span id="detectedResult1"',
 			document,
