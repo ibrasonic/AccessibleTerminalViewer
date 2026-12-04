@@ -20,7 +20,7 @@ import textInfos
 import ui
 import wx
 
-from .detector import findChangedMatchingLines
+from .detector import findChangedMatchingLines, findStreamMatchingLines
 from .monitorDialog import (
 	LIFETIME_CONTINUOUS,
 	showMonitorDialog,
@@ -383,6 +383,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			"snapshotText": None,
 			"snapshotRunning": False,
 			"snapshotPending": False,
+			"baselineText": None,
+			"notificationChunks": [],
+			"notificationPendingLine": "",
+			"usesNotifications": False,
 			"results": [],
 		}
 		self._monitor = monitor
@@ -397,6 +401,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def _runFallbackMonitorCheck(self):
 		self._monitorTimer = None
+		if self._monitor and self._monitor["usesNotifications"]:
+			self._scheduleMonitorFallback()
+			return
 		self._checkMonitor()
 
 	def _scheduleMonitorEventCheck(self):
@@ -452,6 +459,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					monitor["snapshotPending"] = True
 		elif previousText is None:
 				monitor["snapshotText"] = text
+				monitor["baselineText"] = text
 				self._scheduleMonitorFallback()
 				ui.message(
 					_("Monitoring this terminal for: {keyword}").format(
@@ -527,6 +535,17 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._captureResults(monitor, autoFocusContent=False)
 
 	def _captureResults(self, monitor, autoFocusContent):
+		if monitor["notificationChunks"]:
+			baselineText = monitor["baselineText"] or ""
+			liveText = "".join(monitor["notificationChunks"])
+			if baselineText and liveText and not baselineText.endswith(("\r", "\n")):
+				baselineText += "\n"
+			self._startResultsDocumentBuild(
+				monitor,
+				baselineText + liveText,
+				autoFocusContent,
+			)
+			return
 		self._captureText(
 			monitor["provider"],
 			lambda text: self._startResultsDocumentBuild(
@@ -581,12 +600,46 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		monitor = self._monitor
 		if not monitor:
 			return
+		if monitor["usesNotifications"]:
+			return
 		windowHandle = getattr(obj, "windowHandle", None)
 		if (
 			monitor["windowHandle"] is None
 			or windowHandle == monitor["windowHandle"]
 		):
 			self._scheduleMonitorEventCheck()
+
+	def event_UIA_notification(
+		self,
+		obj,
+		nextHandler,
+		displayString=None,
+		activityId=None,
+		**kwargs,
+	):
+		nextHandler()
+		monitor = self._monitor
+		if not monitor or not displayString:
+			return
+		windowHandle = getattr(obj, "windowHandle", None)
+		if (
+			monitor["windowHandle"] is not None
+			and windowHandle != monitor["windowHandle"]
+		):
+			return
+		monitor["usesNotifications"] = True
+		monitor["notificationChunks"].append(displayString)
+		matches, pendingLine = findStreamMatchingLines(
+			monitor["notificationPendingLine"],
+			displayString,
+			monitor["keyword"],
+		)
+		monitor["notificationPendingLine"] = pendingLine
+		if matches:
+			self._handleMonitorMatches(
+				monitor,
+				[(None, line) for line in matches],
+			)
 
 	def chooseNVDAObjectOverlayClasses(self, obj, clsList):
 		if getattr(obj, "role", None) != controlTypes.Role.LINK:

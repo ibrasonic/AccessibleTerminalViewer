@@ -38,6 +38,13 @@ class ResponsivenessTests(unittest.TestCase):
 		self.assertIn("findChangedMatchingLines(", source)
 		self.assertNotIn("_readFromCursor(", source)
 
+	def test_monitoring_consumes_live_terminal_notifications(self):
+		source = PLUGIN_PATH.read_text(encoding="utf-8")
+		self.assertIn("def event_UIA_notification(", source)
+		self.assertIn('monitor["usesNotifications"] = True', source)
+		self.assertIn('monitor["notificationChunks"].append(displayString)', source)
+		self.assertIn("findStreamMatchingLines(", source)
+
 	def test_text_change_detection_is_short_throttled_not_debounced(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
 		self.assertIn("_MONITOR_EVENT_INTERVAL_MS = 25", source)

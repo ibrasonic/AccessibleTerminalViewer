@@ -79,6 +79,28 @@ class DetectorTests(unittest.TestCase):
 			[],
 		)
 
+	def test_stream_detects_keyword_split_across_notifications(self):
+		matches, pending = detector.findStreamMatchingLines("", "a", "auc")
+		self.assertEqual(matches, [])
+		self.assertEqual(pending, "a")
+
+		matches, pending = detector.findStreamMatchingLines(
+			pending,
+			"uc\r\nnext",
+			"auc",
+		)
+		self.assertEqual(matches, ["auc"])
+		self.assertEqual(pending, "next")
+
+	def test_stream_keeps_all_matching_lines_from_fast_output(self):
+		matches, pending = detector.findStreamMatchingLines(
+			"",
+			"att\naub\nauc\naud\n",
+			"auc",
+		)
+		self.assertEqual(matches, ["auc"])
+		self.assertEqual(pending, "")
+
 	def test_appended_interactive_output_is_detected(self):
 		previous = "tool running"
 		current = "tool running\nTARGET completed"

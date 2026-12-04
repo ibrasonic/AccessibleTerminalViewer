@@ -54,7 +54,9 @@
 		Press NVDA+Shift+V twice quickly in the terminal you want to monitor.
 		Enter text to detect, choose a monitoring lifetime, and optionally show
 		results automatically. Matching is case-insensitive and detects only new
-		text appearing after monitoring starts.
+		text appearing after monitoring starts. In Windows Terminal, live output
+		is retained while monitoring so fast output can still be detected after
+		it leaves the terminal's scrollback.
 	</p>
 	<p>
 		For continuous monitoring, double-press NVDA+Shift+V again to stop.
@@ -85,7 +87,7 @@
 	<ul>
 		<li>Terminal content stays on the computer.</li>
 		<li>Only text exposed by the terminal accessibility API can be displayed.</li>
-		<li>Text removed from terminal scrollback cannot be recovered.</li>
+		<li>Snapshot viewing cannot recover text already removed from terminal scrollback.</li>
 		<li>Some visual tables may remain preformatted.</li>
 		<li>The add-on is disabled on secure screens.</li>
 	</ul>

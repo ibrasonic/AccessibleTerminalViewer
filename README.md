@@ -46,6 +46,8 @@ Press **NVDA+Shift+V twice quickly** in the terminal you want to monitor.
 
 Only new text appearing after monitoring starts is detected. For continuous
 monitoring, double-press **NVDA+Shift+V** again to stop.
+In Windows Terminal, live output is retained while monitoring so fast output
+can still be detected after it leaves the terminal's scrollback.
 
 The result window is a structured browse-mode document with:
 
@@ -75,7 +77,7 @@ NVDA's Input Gestures dialog under Text Review.
 - Terminal content stays on your computer. Network access is used only for
   GitHub update checks and downloads.
 - The add-on works only with text exposed by the terminal accessibility API.
-- Text removed from terminal scrollback cannot be recovered.
+- Snapshot viewing cannot recover text already removed from terminal scrollback.
 - Some visually formatted tables may remain preformatted if the terminal does
   not expose their layout.
 - The add-on is disabled on secure screens.

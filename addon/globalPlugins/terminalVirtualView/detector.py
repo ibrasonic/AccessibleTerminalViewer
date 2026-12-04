@@ -78,3 +78,19 @@ def findChangedMatchingLines(previous, current, keyword):
 			if keywordFolded in line.casefold():
 				results.append((lineIndex, line))
 	return results
+
+
+def findStreamMatchingLines(pendingLine, output, keyword):
+	keyword = keyword.strip()
+	combined = pendingLine + output
+	lines = combined.split("\n")
+	pendingLine = lines.pop()
+	if not keyword:
+		return [], pendingLine
+	keywordFolded = keyword.casefold()
+	results = []
+	for line in lines:
+		line = line.rstrip("\r")
+		if keywordFolded in line.casefold():
+			results.append(line)
+	return results, pendingLine
