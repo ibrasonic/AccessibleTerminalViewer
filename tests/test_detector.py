@@ -63,6 +63,30 @@ class DetectorTests(unittest.TestCase):
 			[(0, "target one and target two")],
 		)
 
+	def test_interactive_line_rewrite_is_detected(self):
+		previous = "Progress: 10%\nStatus: waiting"
+		current = "Progress: 20%\nStatus: TARGET ready"
+		self.assertEqual(
+			detector.findChangedMatchingLines(previous, current, "target"),
+			[(1, "Status: TARGET ready")],
+		)
+
+	def test_unchanged_existing_match_is_not_retriggered_by_other_rewrite(self):
+		previous = "TARGET already seen\nProgress: 10%"
+		current = "TARGET already seen\nProgress: 20%"
+		self.assertEqual(
+			detector.findChangedMatchingLines(previous, current, "target"),
+			[],
+		)
+
+	def test_appended_interactive_output_is_detected(self):
+		previous = "tool running"
+		current = "tool running\nTARGET completed"
+		self.assertEqual(
+			detector.findChangedMatchingLines(previous, current, "target"),
+			[(1, "TARGET completed")],
+		)
+
 
 if __name__ == "__main__":
 	unittest.main()

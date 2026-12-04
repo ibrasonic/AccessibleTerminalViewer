@@ -1,6 +1,8 @@
 # Copyright (C) 2026 Ibrahim Badawy
 # This file is covered by the GNU General Public License, version 2 or later.
 
+from difflib import SequenceMatcher
+
 
 def _suffixPrefixOverlap(previous, current):
 	if not previous or not current:
@@ -50,4 +52,29 @@ def findNewMatchingLines(previous, current, keyword):
 				break
 			matchOffset = lineFolded.find(keywordFolded, matchOffset + 1)
 		offset += len(line)
+	return results
+
+
+def findChangedMatchingLines(previous, current, keyword):
+	keyword = keyword.strip()
+	if not keyword or current == previous:
+		return []
+
+	previousLines = previous.splitlines()
+	currentLines = current.splitlines()
+	keywordFolded = keyword.casefold()
+	results = []
+	matcher = SequenceMatcher(
+		None,
+		previousLines,
+		currentLines,
+		autojunk=False,
+	)
+	for operation, _previousStart, _previousEnd, currentStart, currentEnd in matcher.get_opcodes():
+		if operation == "equal":
+			continue
+		for lineIndex in range(currentStart, currentEnd):
+			line = currentLines[lineIndex].rstrip()
+			if keywordFolded in line.casefold():
+				results.append((lineIndex, line))
 	return results

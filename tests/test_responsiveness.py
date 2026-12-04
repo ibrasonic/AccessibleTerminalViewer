@@ -30,10 +30,13 @@ class ResponsivenessTests(unittest.TestCase):
 		self.assertIn('config.conf["keyboard"]["multiPressTimeout"]', source)
 		self.assertIn("_DOUBLE_PRESS_GRACE_MS", source)
 
-	def test_monitoring_uses_incremental_cursor(self):
+	def test_monitoring_uses_coalesced_background_snapshots(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
-		self.assertIn("_readFromCursor(", source)
-		self.assertNotIn('text = _getText(monitor["provider"])', source)
+		self.assertIn("AccessibleTerminalViewerMonitorSnapshot", source)
+		self.assertIn('if monitor["snapshotRunning"]:', source)
+		self.assertIn('monitor["snapshotPending"] = True', source)
+		self.assertIn("findChangedMatchingLines(", source)
+		self.assertNotIn("_readFromCursor(", source)
 
 	def test_text_change_detection_is_short_throttled_not_debounced(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
@@ -51,7 +54,6 @@ class ResponsivenessTests(unittest.TestCase):
 
 	def test_cmd_monitoring_recovers_disconnected_provider(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
-		self.assertIn("if cursor is None:", source)
 		self.assertIn("self._recoverMonitorProvider(monitor)", source)
 		self.assertIn("Recovered disconnected terminal text provider", source)
 

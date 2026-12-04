@@ -20,7 +20,7 @@ import textInfos
 import ui
 import wx
 
-from .detector import findNewMatchingLines
+from .detector import findChangedMatchingLines
 from .monitorDialog import (
 	LIFETIME_CONTINUOUS,
 	showMonitorDialog,
@@ -138,27 +138,6 @@ def _findTerminalProvider():
 
 	title = getattr(foreground, "name", None) or _("Terminal")
 	return candidates[0] if candidates else None, title
-
-
-def _makeEndCursor(provider):
-	try:
-		cursor = provider.makeTextInfo(textInfos.POSITION_LAST)
-		cursor.collapse(end=True)
-		return cursor
-	except Exception:
-		log.error("Unable to create a terminal monitoring cursor", exc_info=True)
-		return None
-
-
-def _readFromCursor(provider, cursor):
-	try:
-		endCursor = provider.makeTextInfo(textInfos.POSITION_LAST)
-		newTextInfo = cursor.copy()
-		newTextInfo.setEndPoint(endCursor, "endToEnd")
-		return newTextInfo.text or "", endCursor
-	except Exception:
-		log.error("Unable to read incremental terminal output", exc_info=True)
-		return "", None
 
 
 def _resultTargetIdFromLink(obj):
@@ -390,28 +369,21 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def _startMonitoring(self, provider, title, options):
 		self._monitorDialog = None
-		cursor = _makeEndCursor(provider)
-		if cursor is None:
-			ui.message(_("This terminal does not support background text monitoring."))
-			return
-		self._monitor = {
+		monitor = {
 			"provider": provider,
-			"cursor": cursor,
 			"windowHandle": getattr(provider, "windowHandle", None),
 			"title": title,
 			"keyword": options["keyword"],
 			"lifetime": options["lifetime"],
 			"showAutomatically": options["showAutomatically"],
 			"automaticViewShown": False,
-			"observedText": "",
+			"snapshotText": None,
+			"snapshotRunning": False,
+			"snapshotPending": False,
 			"results": [],
 		}
-		self._scheduleMonitorFallback()
-		ui.message(
-			_("Monitoring this terminal for: {keyword}").format(
-				keyword=options["keyword"],
-			),
-		)
+		self._monitor = monitor
+		self._startMonitorSnapshot(monitor)
 
 	def _scheduleMonitorFallback(self):
 		if self._monitor and self._monitorTimer is None:
@@ -439,47 +411,87 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		monitor = self._monitor
 		if not monitor:
 			return
-		newText, cursor = _readFromCursor(
-			monitor["provider"],
-			monitor["cursor"],
-		)
-		if cursor is None:
-			self._recoverMonitorProvider(monitor)
-			self._scheduleMonitorFallback()
+		self._startMonitorSnapshot(monitor)
+
+	def _startMonitorSnapshot(self, monitor):
+		if self._monitor is not monitor:
 			return
-		if cursor is not None:
-			monitor["cursor"] = cursor
-		if newText:
-			previousText = monitor["observedText"]
-			text = previousText + newText
-			matches = findNewMatchingLines(
-				previousText,
-				text,
-				monitor["keyword"],
-			)
-			monitor["observedText"] = text
-			if matches:
-				for lineIndex, line in matches:
-					monitor["results"].append(
-						{
-							"line": line,
-							"lineIndex": lineIndex,
-						},
-					)
-				self._soundPlayer.play("DetectedSound.mp3")
-				if (
-					monitor["showAutomatically"]
-					and not monitor["automaticViewShown"]
-				):
-					monitor["automaticViewShown"] = True
-					self._captureResults(
-						monitor,
-						autoFocusContent=True,
-					)
-				if monitor["lifetime"] != LIFETIME_CONTINUOUS:
-					self._stopMonitoring(showResults=False)
-					return
-		self._scheduleMonitorFallback()
+		if monitor["snapshotRunning"]:
+			monitor["snapshotPending"] = True
+			return
+		monitor["snapshotRunning"] = True
+		threading.Thread(
+			target=self._monitorSnapshotWorker,
+			args=(monitor, monitor["provider"]),
+			name="AccessibleTerminalViewerMonitorSnapshot",
+			daemon=True,
+		).start()
+
+	def _monitorSnapshotWorker(self, monitor, provider):
+		try:
+				comtypes.CoInitialize()
+				try:
+					text = _getText(provider)
+				finally:
+					comtypes.CoUninitialize()
+		except Exception:
+				log.error("Unable to capture terminal monitoring snapshot", exc_info=True)
+				text = ""
+		wx.CallAfter(self._monitorSnapshotFinished, monitor, text)
+
+	def _monitorSnapshotFinished(self, monitor, text):
+		monitor["snapshotRunning"] = False
+		if self._monitor is not monitor:
+				return
+		previousText = monitor["snapshotText"]
+		if not text:
+				if self._recoverMonitorProvider(monitor):
+					monitor["snapshotPending"] = True
+		elif previousText is None:
+				monitor["snapshotText"] = text
+				self._scheduleMonitorFallback()
+				ui.message(
+					_("Monitoring this terminal for: {keyword}").format(
+						keyword=monitor["keyword"],
+					),
+				)
+		else:
+				matches = findChangedMatchingLines(
+					previousText,
+					text,
+					monitor["keyword"],
+				)
+				monitor["snapshotText"] = text
+				if matches:
+					self._handleMonitorMatches(monitor, matches)
+		if self._monitor is not monitor:
+				return
+		if monitor["snapshotPending"]:
+				monitor["snapshotPending"] = False
+				self._startMonitorSnapshot(monitor)
+		else:
+				self._scheduleMonitorFallback()
+
+	def _handleMonitorMatches(self, monitor, matches):
+		for lineIndex, line in matches:
+				monitor["results"].append(
+					{
+						"line": line,
+						"lineIndex": lineIndex,
+					},
+				)
+		self._soundPlayer.play("DetectedSound.mp3")
+		if (
+				monitor["showAutomatically"]
+				and not monitor["automaticViewShown"]
+		):
+				monitor["automaticViewShown"] = True
+				self._captureResults(
+					monitor,
+					autoFocusContent=True,
+				)
+		if monitor["lifetime"] != LIFETIME_CONTINUOUS:
+				self._stopMonitoring(showResults=False)
 
 	def _recoverMonitorProvider(self, monitor):
 		provider, title = _findTerminalProvider()
@@ -491,11 +503,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			and windowHandle != monitor["windowHandle"]
 		):
 			return False
-		cursor = _makeEndCursor(provider)
-		if cursor is None:
-			return False
 		monitor["provider"] = provider
-		monitor["cursor"] = cursor
 		monitor["windowHandle"] = windowHandle
 		monitor["title"] = title
 		log.info("Recovered disconnected terminal text provider")
