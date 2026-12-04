@@ -35,6 +35,12 @@ class ResponsivenessTests(unittest.TestCase):
 		self.assertIn("_readFromCursor(", source)
 		self.assertNotIn('text = _getText(monitor["provider"])', source)
 
+	def test_result_focus_moves_nvda_browse_cursor(self):
+		source = PLUGIN_PATH.read_text(encoding="utf-8")
+		self.assertIn("treeInterceptor.makeTextInfo(obj)", source)
+		self.assertIn("info.updateCaret()", source)
+		self.assertIn("treeInterceptor._set_selection(info)", source)
+
 
 if __name__ == "__main__":
 	unittest.main()

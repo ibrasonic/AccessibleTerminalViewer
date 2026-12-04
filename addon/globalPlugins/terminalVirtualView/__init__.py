@@ -57,6 +57,7 @@ _ADDON_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."
 _SOUND_DIRECTORY = os.path.join(_ADDON_ROOT, "sounds")
 _DOUBLE_PRESS_GRACE_MS = 75
 _MONITOR_FALLBACK_INTERVAL_MS = 5000
+_RESULT_TARGET_NAME_PREFIX = "AccessibleTerminalViewer result "
 
 
 def _objectIdentity(obj):
@@ -467,6 +468,26 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			and windowHandle == monitor["windowHandle"]
 		):
 			self._scheduleMonitorCheck(250)
+
+	def event_gainFocus(self, obj, nextHandler):
+		nextHandler()
+		name = getattr(obj, "name", "") or ""
+		if not name.startswith(_RESULT_TARGET_NAME_PREFIX):
+			return
+		core.callLater(0, self._moveBrowseCursorToResult, obj)
+
+	def _moveBrowseCursorToResult(self, obj):
+		treeInterceptor = getattr(obj, "treeInterceptor", None)
+		if treeInterceptor is None:
+			log.error("Detected result target has no browse mode tree interceptor")
+			return
+		try:
+			info = treeInterceptor.makeTextInfo(obj)
+			info.collapse()
+			info.updateCaret()
+			treeInterceptor._set_selection(info)
+		except Exception:
+			log.error("Unable to move the browse cursor to a detected result", exc_info=True)
 
 	@scriptHandler.script(
 		# Translators: Description of the command that checks GitHub for add-on updates.

@@ -169,16 +169,24 @@ def _renderPreformatted(lines):
 	return f"<pre>{escape(chr(10).join(lines))}</pre>"
 
 
-def _highlightResultLine(line, keyword, anchorId):
+def _resultTargetAttributes(index):
+	return (
+		f'id="detectedResult{index}" tabindex="0" role="region" '
+		f'aria-label="AccessibleTerminalViewer result {index + 1}"'
+	)
+
+
+def _highlightResultLine(line, keyword, index):
 	match = re.search(re.escape(keyword), line, re.IGNORECASE)
+	attributes = _resultTargetAttributes(index)
 	if not match:
 		return (
-			f'<span id="{anchorId}" tabindex="0">'
+			f"<span {attributes}>"
 			f"{escape(line)}"
 			"</span>"
 		)
 	return (
-		f'<span id="{anchorId}" tabindex="0">'
+		f"<span {attributes}>"
 		f"{escape(line[:match.start()])}"
 		f"<mark>{escape(line[match.start():match.end()])}</mark>"
 		f"{escape(line[match.end():])}"
@@ -187,34 +195,37 @@ def _highlightResultLine(line, keyword, anchorId):
 
 
 def _annotateResults(structuredBody, results, keyword):
-	searchStart = 0
+	foldedBody = structuredBody.casefold()
+	searchEnd = len(structuredBody)
 	fallbackAnchors = []
-	for index, result in enumerate(results):
-		anchorId = f"detectedResult{index}"
+	for index in range(len(results) - 1, -1, -1):
+		result = results[index]
 		line = _normalizeLine(result["line"])
 		escapedLine = escape(line)
-		position = structuredBody.casefold().find(
+		position = foldedBody.rfind(
 			escapedLine.casefold(),
-			searchStart,
+			0,
+			searchEnd,
 		)
 		if position >= 0:
-			replacement = _highlightResultLine(line, keyword, anchorId)
+			replacement = _highlightResultLine(line, keyword, index)
 			structuredBody = (
 				structuredBody[:position]
 				+ replacement
 				+ structuredBody[position + len(escapedLine):]
 			)
-			searchStart = position + len(replacement)
+			searchEnd = position
 			continue
 
 		escapedKeyword = escape(keyword)
-		position = structuredBody.casefold().find(
+		position = foldedBody.rfind(
 			escapedKeyword.casefold(),
-			searchStart,
+			0,
+			searchEnd,
 		)
 		if position >= 0:
 			replacement = (
-				f'<span id="{anchorId}" tabindex="0"><mark>'
+				f"<span {_resultTargetAttributes(index)}><mark>"
 				f"{structuredBody[position:position + len(escapedKeyword)]}"
 				"</mark></span>"
 			)
@@ -223,13 +234,13 @@ def _annotateResults(structuredBody, results, keyword):
 				+ replacement
 				+ structuredBody[position + len(escapedKeyword):]
 			)
-			searchStart = position + len(replacement)
+			searchEnd = position
 			continue
 
 		fallbackAnchors.append(
-			f'<p id="{anchorId}" tabindex="0">{escape(line)}</p>',
+			f"<p {_resultTargetAttributes(index)}>{escape(line)}</p>",
 		)
-	return "".join(fallbackAnchors) + structuredBody
+	return "".join(reversed(fallbackAnchors)) + structuredBody
 
 
 def buildDocument(text, title, detectedLine=None):
@@ -326,10 +337,6 @@ def buildResultsDocument(text, title, results, keyword, autoFocus=False):
 			"if(target){"
 			f"location.hash='detectedResult{index}';"
 			"target.focus();target.scrollIntoView();"
-			"var range=document.createRange();"
-			"range.selectNodeContents(target);range.collapse(true);"
-			"var selection=window.getSelection();"
-			"selection.removeAllRanges();selection.addRange(range);"
 			"}return false;\">"
 			f"{escape(keyword)}"
 			"</a></li>"

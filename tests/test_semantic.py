@@ -139,14 +139,28 @@ class BuildDocumentTests(unittest.TestCase):
 		self.assertIn("getElementById('detectedResult1')", document)
 		self.assertEqual(document.count("target.focus()"), 3)
 		self.assertEqual(document.count("target.scrollIntoView()"), 2)
-		self.assertEqual(document.count("range.selectNodeContents(target)"), 2)
-		self.assertEqual(document.count("selection.addRange(range)"), 2)
-		self.assertIn('tabindex="0"><mark>target</mark>', document)
+		self.assertNotIn("window.getSelection()", document)
+		self.assertIn(
+			'role="region" aria-label="AccessibleTerminalViewer result 2"><mark>target</mark>',
+			document,
+		)
 		self.assertEqual(document.count("<h1>Detected results</h1>"), 1)
 		self.assertNotIn('aria-label="Detected results"', document)
 		self.assertIn('id="detectedResult0"', document)
 		self.assertIn("<mark>target</mark>", document)
 		self.assertIn("<table>", document)
+
+	def test_results_map_to_newest_matching_terminal_content(self):
+		document = semantic.buildResultsDocument(
+			"old target\nC:\\> run\nnew target",
+			"Command Prompt",
+			[{"line": "new target"}],
+			"target",
+		)
+
+		anchor = 'id="detectedResult0"'
+		self.assertGreater(document.index(anchor), document.index("C:\\&gt; run"))
+		self.assertNotIn(f"{anchor}>old", document)
 
 
 if __name__ == "__main__":
