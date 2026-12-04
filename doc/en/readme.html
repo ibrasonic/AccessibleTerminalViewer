@@ -52,7 +52,10 @@
 		results automatically. Matching is case-insensitive and detects only new
 		text appearing after monitoring starts. In Windows Terminal, live output
 		is retained while monitoring so fast output can still be detected after
-		it leaves the terminal's scrollback.
+		it leaves the terminal's scrollback. In native Git Bash, the add-on
+		enables mintty's built-in logging only while monitoring and reads a
+		per-session temporary log. On first use, close and reopen Git Bash once
+		when prompted. Temporary logs are removed when monitoring or NVDA stops.
 	</p>
 	<p>
 		For continuous monitoring, double-press NVDA+Shift+V again to stop.
@@ -84,6 +87,7 @@
 		<li>Terminal content stays on the computer.</li>
 		<li>Only text exposed by the terminal accessibility API can be displayed.</li>
 		<li>Snapshot viewing cannot recover text already removed from terminal scrollback.</li>
+		<li>Native Git Bash retains complete new output only while monitoring is active.</li>
 		<li>Some visual tables may remain preformatted.</li>
 		<li>The add-on is disabled on secure screens.</li>
 	</ul>

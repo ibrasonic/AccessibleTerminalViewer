@@ -48,6 +48,11 @@ Only new text appearing after monitoring starts is detected. For continuous
 monitoring, double-press **NVDA+Shift+V** again to stop.
 In Windows Terminal, live output is retained while monitoring so fast output
 can still be detected after it leaves the terminal's scrollback.
+For native Git Bash, the add-on securely enables mintty's built-in logging only
+while monitoring and reads its per-session temporary log. The first use adds
+managed logging settings with logging disabled by default; close and reopen Git
+Bash once when prompted. Temporary logs are removed when monitoring stops, the
+terminal closes, NVDA exits, or NVDA next starts.
 
 The result window is a structured browse-mode document with:
 
@@ -78,6 +83,7 @@ NVDA's Input Gestures dialog under Text Review.
   GitHub update checks and downloads.
 - The add-on works only with text exposed by the terminal accessibility API.
 - Snapshot viewing cannot recover text already removed from terminal scrollback.
+- Native Git Bash can retain complete new output only while monitoring is active.
 - Some visually formatted tables may remain preformatted if the terminal does
   not expose their layout.
 - The add-on is disabled on secure screens.

@@ -43,7 +43,7 @@ class ResponsivenessTests(unittest.TestCase):
 		self.assertIn("def event_UIA_notification(", source)
 		self.assertIn("_sameTerminalContext(monitor", source)
 		self.assertIn('monitor["usesLiveOutput"] = True', source)
-		self.assertIn('monitor["liveOutputChunks"].append(displayString)', source)
+		self.assertIn("self._handleLiveOutput(monitor, displayString)", source)
 		self.assertIn("findStreamMatchingLines(", source)
 
 	def test_text_change_detection_is_short_throttled_not_debounced(self):
@@ -80,6 +80,14 @@ class ResponsivenessTests(unittest.TestCase):
 		self.assertIn("def _reportNewLines(self, lines):", source)
 		self.assertIn("plugin._handleLiveOutputLines(self, lines)", source)
 		self.assertIn("clsList.insert(0, MinttyLiveOutput)", source)
+
+	def test_git_bash_monitoring_uses_incremental_secure_logs(self):
+		source = PLUGIN_PATH.read_text(encoding="utf-8")
+		self.assertIn("ensureMinttyLoggingConfiguration()", source)
+		self.assertIn("AccessibleTerminalViewerMinttyLogReader", source)
+		self.assertIn("readMinttyLog(", source)
+		self.assertIn("_MINTTY_TOGGLE_LOGGING_COMMAND", source)
+		self.assertIn("self._stopMinttyLogging(monitor)", source)
 
 
 if __name__ == "__main__":
