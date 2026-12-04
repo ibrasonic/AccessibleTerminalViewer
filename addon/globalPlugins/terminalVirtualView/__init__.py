@@ -5,6 +5,7 @@ from collections import deque
 import os
 import re
 import threading
+import weakref
 
 import addonHandler
 import api
@@ -18,6 +19,7 @@ from logHandler import log
 import scriptHandler
 import textInfos
 import ui
+import winUser
 import wx
 
 from .detector import findChangedMatchingLines, findStreamMatchingLines
@@ -40,6 +42,7 @@ except ImportError:
 _TERMINAL_APP_NAMES = {
 	"cmd",
 	"conhost",
+	"mintty",
 	"openconsole",
 	"powershell",
 	"pwsh",
@@ -47,12 +50,14 @@ _TERMINAL_APP_NAMES = {
 }
 _TERMINAL_WINDOW_CLASSES = {
 	"consolewindowclass",
+	"mintty",
 	"termcontrol",
 	"cascadiahostingwindow",
 }
 _MAX_OBJECTS_TO_SEARCH = 100
 _TERMINAL_TEXT_WINDOW_CLASSES = {
 	"consolewindowclass",
+	"mintty",
 	"termcontrol",
 }
 _ADDON_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -62,6 +67,7 @@ _MONITOR_FALLBACK_INTERVAL_MS = 5000
 _MONITOR_EVENT_INTERVAL_MS = 25
 _RESULT_TARGET_NAME_PREFIX = "AccessibleTerminalViewer result "
 _RESULT_TARGET_ID = re.compile(r"(?:#|^)(detectedResult\d+)$")
+_activePluginRef = None
 
 
 def _objectIdentity(obj):
@@ -78,20 +84,9 @@ def _isTerminalObject(obj):
 
 def _topLevelWindowHandle(obj):
 	handle = getattr(obj, "windowHandle", None)
-	seen = set()
-	while obj is not None and id(obj) not in seen:
-		seen.add(id(obj))
-		try:
-			parent = getattr(obj, "simpleParent", None)
-		except (AttributeError, RuntimeError, comtypes.COMError):
-			break
-		if parent is None:
-			break
-		obj = parent
-		parentHandle = getattr(obj, "windowHandle", None)
-		if parentHandle:
-			handle = parentHandle
-	return handle
+	if not handle:
+		return None
+	return winUser.getAncestor(handle, winUser.GA_ROOT) or handle
 
 
 def _sameTerminalContext(provider, obj):
@@ -116,6 +111,11 @@ def _sameTerminalContext(provider, obj):
 		and providerProcess == objectProcess
 		and _isTerminalObject(obj)
 	)
+
+
+def _monitorTargetIsAlive(monitor):
+	windowHandle = monitor.get("rootWindowHandle") or monitor.get("windowHandle")
+	return windowHandle is None or winUser.isWindow(windowHandle)
 
 
 def _iterDescendants(root):
@@ -246,6 +246,15 @@ class DetectionResultLink:
 		return result
 
 
+class MinttyLiveOutput:
+	def _reportNewLines(self, lines):
+		lines = list(lines)
+		super()._reportNewLines(lines)
+		plugin = _activePluginRef() if _activePluginRef else None
+		if plugin and lines:
+			plugin._handleLiveOutputLines(self, lines)
+
+
 def _trustedHtml(html):
 	return html
 
@@ -254,7 +263,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	scriptCategory = SCRCAT_TEXTREVIEW
 
 	def __init__(self, *args, **kwargs):
+		global _activePluginRef
 		super().__init__(*args, **kwargs)
+		_activePluginRef = weakref.ref(self)
 		self._updateManager = UpdateManager()
 		self._soundPlayer = SoundPlayer(_SOUND_DIRECTORY)
 		self._capturing = False
@@ -271,6 +282,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		)
 
 	def terminate(self):
+		global _activePluginRef
 		self._stopTimer("_viewerTimer")
 		self._stopTimer("_monitorTimer")
 		self._stopTimer("_monitorEventTimer")
@@ -280,6 +292,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				dialog.Destroy()
 				setattr(self, attributeName, None)
 		self._soundPlayer.terminate()
+		if _activePluginRef and _activePluginRef() is self:
+			_activePluginRef = None
 		super().terminate()
 
 	@scriptHandler.script(
@@ -293,7 +307,16 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if scriptHandler.getLastScriptRepeatCount() > 0:
 			self._stopTimer("_viewerTimer")
 			if self._monitor:
-				self._stopMonitoring(showResults=True)
+				provider, _title = _findTerminalProvider()
+				if (
+					_monitorTargetIsAlive(self._monitor)
+					and provider is not None
+					and _sameTerminalContext(self._monitor["provider"], provider)
+				):
+					self._stopMonitoring(showResults=True)
+				else:
+					self._stopMonitoring(showResults=False)
+					self._configureMonitoring()
 			else:
 				self._configureMonitoring()
 			return
@@ -308,7 +331,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		provider, title = _findTerminalProvider()
 		if provider is None:
 			ui.message(
-				_("AccessibleTerminalViewer is available only in Command Prompt, PowerShell, and Windows Terminal."),
+				_("AccessibleTerminalViewer is available only in Command Prompt, PowerShell, Windows Terminal, and Git Bash."),
 			)
 			return
 		self._captureAndOpen(provider, title)
@@ -417,6 +440,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		monitor = {
 			"provider": provider,
 			"windowHandle": getattr(provider, "windowHandle", None),
+			"rootWindowHandle": _topLevelWindowHandle(provider),
 			"title": title,
 			"keyword": options["keyword"],
 			"lifetime": options["lifetime"],
@@ -426,9 +450,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			"snapshotRunning": False,
 			"snapshotPending": False,
 			"baselineText": None,
-			"notificationChunks": [],
-			"notificationPendingLine": "",
-			"usesNotifications": False,
+			"liveOutputChunks": [],
+			"liveOutputPendingLine": "",
+			"usesLiveOutput": False,
 			"results": [],
 		}
 		self._monitor = monitor
@@ -443,7 +467,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def _runFallbackMonitorCheck(self):
 		self._monitorTimer = None
-		if self._monitor and self._monitor["usesNotifications"]:
+		if self._monitor and self._monitor["usesLiveOutput"]:
 			self._scheduleMonitorFallback()
 			return
 		self._checkMonitor()
@@ -462,6 +486,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def _checkMonitor(self):
 		monitor = self._monitor
 		if not monitor:
+			return
+		if not _monitorTargetIsAlive(monitor):
+			self._stopMonitoring(showResults=False)
 			return
 		self._startMonitorSnapshot(monitor)
 
@@ -558,6 +585,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return False
 		monitor["provider"] = provider
 		monitor["windowHandle"] = windowHandle
+		monitor["rootWindowHandle"] = _topLevelWindowHandle(provider)
 		monitor["title"] = title
 		log.info("Recovered disconnected terminal text provider")
 		return True
@@ -577,9 +605,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._captureResults(monitor, autoFocusContent=False)
 
 	def _captureResults(self, monitor, autoFocusContent):
-		if monitor["notificationChunks"]:
+		if monitor["liveOutputChunks"]:
 			baselineText = monitor["baselineText"] or ""
-			liveText = "".join(monitor["notificationChunks"])
+			liveText = "".join(monitor["liveOutputChunks"])
 			if baselineText and liveText and not baselineText.endswith(("\r", "\n")):
 				baselineText += "\n"
 			self._startResultsDocumentBuild(
@@ -642,7 +670,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		monitor = self._monitor
 		if not monitor:
 			return
-		if monitor["usesNotifications"]:
+		if monitor["usesLiveOutput"]:
 			return
 		if _sameTerminalContext(monitor["provider"], obj):
 			self._scheduleMonitorEventCheck()
@@ -661,23 +689,54 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return
 		if not _sameTerminalContext(monitor["provider"], obj):
 			return
-		if not monitor["usesNotifications"]:
+		if not monitor["usesLiveOutput"]:
 			log.info("Monitoring live Windows Terminal output notifications")
-		monitor["usesNotifications"] = True
-		monitor["notificationChunks"].append(displayString)
+		monitor["usesLiveOutput"] = True
+		monitor["liveOutputChunks"].append(displayString)
 		matches, pendingLine = findStreamMatchingLines(
-			monitor["notificationPendingLine"],
+			monitor["liveOutputPendingLine"],
 			displayString,
 			monitor["keyword"],
 		)
-		monitor["notificationPendingLine"] = pendingLine
+		monitor["liveOutputPendingLine"] = pendingLine
 		if matches:
 			self._handleMonitorMatches(
 				monitor,
 				[(None, line) for line in matches],
 			)
 
+	def _handleLiveOutputLines(self, obj, lines):
+		monitor = self._monitor
+		if not monitor or not _sameTerminalContext(monitor["provider"], obj):
+			return
+		output = "".join(f"{line.rstrip()}\n" for line in lines if line.strip())
+		if not output:
+			return
+		if not monitor["usesLiveOutput"]:
+			log.info("Monitoring live Git Bash output lines")
+		monitor["usesLiveOutput"] = True
+		monitor["liveOutputChunks"].append(output)
+		matches, pendingLine = findStreamMatchingLines(
+			monitor["liveOutputPendingLine"],
+			output,
+			monitor["keyword"],
+		)
+		monitor["liveOutputPendingLine"] = pendingLine
+		if matches:
+			self._handleMonitorMatches(
+				monitor,
+				[(None, line) for line in matches],
+			)
+
+	def event_foreground(self, obj, nextHandler):
+		nextHandler()
+		if self._monitor and not _monitorTargetIsAlive(self._monitor):
+			self._stopMonitoring(showResults=False)
+
 	def chooseNVDAObjectOverlayClasses(self, obj, clsList):
+		appName, windowClassName = _objectIdentity(obj)
+		if appName == "mintty" and windowClassName == "mintty":
+			clsList.insert(0, MinttyLiveOutput)
 		if getattr(obj, "role", None) != controlTypes.Role.LINK:
 			return
 		targetId = _resultTargetIdFromLink(obj)

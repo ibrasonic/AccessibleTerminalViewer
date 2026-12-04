@@ -61,6 +61,27 @@ class BuildDocumentTests(unittest.TestCase):
 		)
 		self.assertIn("<pre>package output</pre>", document)
 
+	def test_git_bash_prompts_become_headings(self):
+		document = semantic.buildDocument(
+			"Ibrahim@DESKTOP MINGW64 /d/projects/example (main)\n"
+			"$ git status\n"
+			"On branch main\n"
+			"Ibrahim@DESKTOP UCRT64 ~\n"
+			"$ pwd\n"
+			"/home/Ibrahim",
+			"Git Bash",
+		)
+
+		self.assertIn(
+			"<h2>Ibrahim@DESKTOP MINGW64 /d/projects/example (main)<br>"
+			"$ git status</h2>",
+			document,
+		)
+		self.assertIn(
+			"<h2>Ibrahim@DESKTOP UCRT64 ~<br>$ pwd</h2>",
+			document,
+		)
+
 	def test_powershell_fixed_width_output_becomes_table(self):
 		document = semantic.buildDocument(
 			"PS C:\\> Get-Process\n"

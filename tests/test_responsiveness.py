@@ -42,8 +42,8 @@ class ResponsivenessTests(unittest.TestCase):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
 		self.assertIn("def event_UIA_notification(", source)
 		self.assertIn("_sameTerminalContext(monitor", source)
-		self.assertIn('monitor["usesNotifications"] = True', source)
-		self.assertIn('monitor["notificationChunks"].append(displayString)', source)
+		self.assertIn('monitor["usesLiveOutput"] = True', source)
+		self.assertIn('monitor["liveOutputChunks"].append(displayString)', source)
 		self.assertIn("findStreamMatchingLines(", source)
 
 	def test_text_change_detection_is_short_throttled_not_debounced(self):
@@ -64,6 +64,22 @@ class ResponsivenessTests(unittest.TestCase):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
 		self.assertIn("self._recoverMonitorProvider(monitor)", source)
 		self.assertIn("Recovered disconnected terminal text provider", source)
+
+	def test_closed_or_different_terminal_discards_previous_results(self):
+		source = PLUGIN_PATH.read_text(encoding="utf-8")
+		self.assertIn("def _monitorTargetIsAlive(", source)
+		self.assertIn("winUser.isWindow(windowHandle)", source)
+		self.assertIn("self._stopMonitoring(showResults=False)", source)
+		self.assertIn("def event_foreground(", source)
+
+	def test_git_bash_mintty_provider_is_supported(self):
+		source = PLUGIN_PATH.read_text(encoding="utf-8")
+		self.assertGreaterEqual(source.count('"mintty",'), 3)
+		self.assertIn("Windows Terminal, and Git Bash.", source)
+		self.assertIn("class MinttyLiveOutput:", source)
+		self.assertIn("def _reportNewLines(self, lines):", source)
+		self.assertIn("plugin._handleLiveOutputLines(self, lines)", source)
+		self.assertIn("clsList.insert(0, MinttyLiveOutput)", source)
 
 
 if __name__ == "__main__":

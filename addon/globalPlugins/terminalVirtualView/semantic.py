@@ -19,6 +19,11 @@ _PROMPT = re.compile(
 )
 _KALI_PROMPT_TOP = re.compile(r"^\s*┌──\([^)]+\)-\[[^\]]+\]\s*$")
 _KALI_PROMPT_COMMAND = re.compile(r"^\s*└─[$#](?:\s.*)?$")
+_GIT_BASH_PROMPT_TOP = re.compile(
+	r"^\s*[\w.-]+@[\w.-]+\s+(?:MINGW(?:32|64)|MSYS|UCRT64)\s+.+$",
+	re.IGNORECASE,
+)
+_GIT_BASH_PROMPT_COMMAND = re.compile(r"^\s*[$#](?:\s.*)?$")
 _LIST_ITEM = re.compile(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)(.+)$")
 _NUMBERED_LIST_ITEM = re.compile(r"^\s*\d+[.)]\s+(.+)$")
 _SEPARATOR_CELL = re.compile(r"^\s*:?[=\-─—]{2,}:?\s*$")
@@ -260,6 +265,18 @@ def buildDocument(text, title, detectedLine=None):
 			_KALI_PROMPT_TOP.match(line)
 			and index + 1 < len(lines)
 			and _KALI_PROMPT_COMMAND.match(lines[index + 1])
+		):
+			flushPlainLines()
+			parts.append(
+				f"<h2>{escape(line.strip())}<br>"
+				f"{escape(lines[index + 1].strip())}</h2>",
+			)
+			index += 2
+			continue
+		if (
+			_GIT_BASH_PROMPT_TOP.match(line)
+			and index + 1 < len(lines)
+			and _GIT_BASH_PROMPT_COMMAND.match(lines[index + 1])
 		):
 			flushPlainLines()
 			parts.append(
