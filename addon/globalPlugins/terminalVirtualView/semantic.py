@@ -316,6 +316,7 @@ def buildResultsDocument(text, title, results, keyword, autoFocus=False):
 	resultLinks = "".join(
 		(
 			f'<li><a href="#detectedResult{index}" '
+			f'data-atv-result-target="detectedResult{index}" '
 			"onclick=\"event.preventDefault();event.stopPropagation();"
 			f"var target=document.getElementById('detectedResult{index}');"
 			"if(target){"

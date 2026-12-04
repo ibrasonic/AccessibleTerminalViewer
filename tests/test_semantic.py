@@ -135,6 +135,7 @@ class BuildDocumentTests(unittest.TestCase):
 
 		self.assertIn('href="#detectedResult0"', document)
 		self.assertIn('href="#detectedResult1"', document)
+		self.assertIn('data-atv-result-target="detectedResult0"', document)
 		self.assertIn("getElementById('detectedResult0')", document)
 		self.assertIn("getElementById('detectedResult1')", document)
 		self.assertEqual(document.count("target.focus()"), 3)

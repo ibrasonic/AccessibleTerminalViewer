@@ -43,9 +43,17 @@ class ResponsivenessTests(unittest.TestCase):
 
 	def test_result_focus_moves_nvda_browse_cursor(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
-		self.assertIn("treeInterceptor.makeTextInfo(obj)", source)
+		self.assertIn("class DetectionResultLink:", source)
+		self.assertIn("chooseNVDAObjectOverlayClasses", source)
+		self.assertIn("targetGetter(targetId)", source)
 		self.assertIn("info.updateCaret()", source)
 		self.assertIn("treeInterceptor._set_selection(info)", source)
+
+	def test_cmd_monitoring_recovers_disconnected_provider(self):
+		source = PLUGIN_PATH.read_text(encoding="utf-8")
+		self.assertIn("if cursor is None:", source)
+		self.assertIn("self._recoverMonitorProvider(monitor)", source)
+		self.assertIn("Recovered disconnected terminal text provider", source)
 
 
 if __name__ == "__main__":

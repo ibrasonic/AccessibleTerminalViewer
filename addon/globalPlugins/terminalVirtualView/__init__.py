@@ -3,12 +3,14 @@
 
 from collections import deque
 import os
+import re
 import threading
 
 import addonHandler
 import api
 import comtypes
 import config
+import controlTypes
 import core
 import globalPluginHandler
 import globalVars
@@ -59,6 +61,7 @@ _DOUBLE_PRESS_GRACE_MS = 75
 _MONITOR_FALLBACK_INTERVAL_MS = 5000
 _MONITOR_EVENT_INTERVAL_MS = 25
 _RESULT_TARGET_NAME_PREFIX = "AccessibleTerminalViewer result "
+_RESULT_TARGET_ID = re.compile(r"(?:#|^)(detectedResult\d+)$")
 
 
 def _objectIdentity(obj):
@@ -155,7 +158,61 @@ def _readFromCursor(provider, cursor):
 		return newTextInfo.text or "", endCursor
 	except Exception:
 		log.error("Unable to read incremental terminal output", exc_info=True)
-		return "", _makeEndCursor(provider)
+		return "", None
+
+
+def _resultTargetIdFromLink(obj):
+	try:
+		targetId = obj.HTMLAttributes["data-atv-result-target"]
+	except (AttributeError, LookupError, RuntimeError, comtypes.COMError):
+		targetId = None
+	if targetId:
+		return targetId
+	try:
+		candidates = (obj.HTMLNode.hash, obj.value)
+	except (AttributeError, RuntimeError, comtypes.COMError):
+		candidates = (getattr(obj, "value", None),)
+	for candidate in candidates:
+		if not candidate:
+			continue
+		match = _RESULT_TARGET_ID.search(str(candidate))
+		if match:
+			return match.group(1)
+	return None
+
+
+def _moveBrowseCursorToAnchor(link, targetId):
+	treeInterceptor = getattr(link, "treeInterceptor", None)
+	if treeInterceptor is None:
+		log.error("Detected result link has no browse mode tree interceptor")
+		return
+	try:
+		target = None
+		targetGetter = getattr(treeInterceptor, "_getNVDAObjectByAnchorName", None)
+		if targetGetter:
+			target = targetGetter(targetId)
+		if target is not None:
+			info = treeInterceptor.makeTextInfo(target)
+		else:
+			resultNumber = int(targetId.removeprefix("detectedResult")) + 1
+			info = treeInterceptor.makeTextInfo(textInfos.POSITION_FIRST)
+			if not info.find(f"{_RESULT_TARGET_NAME_PREFIX}{resultNumber}"):
+				raise LookupError(f"Unable to find {targetId} in the browse document")
+		info.collapse()
+		info.updateCaret()
+		treeInterceptor._set_selection(info)
+		log.info("Moved browse cursor to %s", targetId)
+	except Exception:
+		log.error("Unable to move the browse cursor to a detected result", exc_info=True)
+
+
+class DetectionResultLink:
+	def doAction(self, index=None):
+		result = super().doAction(index)
+		targetId = getattr(self, "_accessibleTerminalViewerTargetId", None)
+		if targetId:
+			core.callLater(0, _moveBrowseCursorToAnchor, self, targetId)
+		return result
 
 
 def _trustedHtml(html):
@@ -379,6 +436,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			monitor["provider"],
 			monitor["cursor"],
 		)
+		if cursor is None:
+			self._recoverMonitorProvider(monitor)
+			self._scheduleMonitorFallback()
+			return
 		if cursor is not None:
 			monitor["cursor"] = cursor
 		if newText:
@@ -412,6 +473,26 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					self._stopMonitoring(showResults=False)
 					return
 		self._scheduleMonitorFallback()
+
+	def _recoverMonitorProvider(self, monitor):
+		provider, title = _findTerminalProvider()
+		if provider is None:
+			return False
+		windowHandle = getattr(provider, "windowHandle", None)
+		if (
+			monitor["windowHandle"] is not None
+			and windowHandle != monitor["windowHandle"]
+		):
+			return False
+		cursor = _makeEndCursor(provider)
+		if cursor is None:
+			return False
+		monitor["provider"] = provider
+		monitor["cursor"] = cursor
+		monitor["windowHandle"] = windowHandle
+		monitor["title"] = title
+		log.info("Recovered disconnected terminal text provider")
+		return True
 
 	def _stopMonitoring(self, showResults):
 		monitor = self._monitor
@@ -489,25 +570,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		):
 			self._scheduleMonitorEventCheck()
 
-	def event_gainFocus(self, obj, nextHandler):
-		nextHandler()
-		name = getattr(obj, "name", "") or ""
-		if not name.startswith(_RESULT_TARGET_NAME_PREFIX):
+	def chooseNVDAObjectOverlayClasses(self, obj, clsList):
+		if getattr(obj, "role", None) != controlTypes.Role.LINK:
 			return
-		core.callLater(0, self._moveBrowseCursorToResult, obj)
-
-	def _moveBrowseCursorToResult(self, obj):
-		treeInterceptor = getattr(obj, "treeInterceptor", None)
-		if treeInterceptor is None:
-			log.error("Detected result target has no browse mode tree interceptor")
+		targetId = _resultTargetIdFromLink(obj)
+		if not targetId:
 			return
-		try:
-			info = treeInterceptor.makeTextInfo(obj)
-			info.collapse()
-			info.updateCaret()
-			treeInterceptor._set_selection(info)
-		except Exception:
-			log.error("Unable to move the browse cursor to a detected result", exc_info=True)
+		obj._accessibleTerminalViewerTargetId = targetId
+		clsList.insert(0, DetectionResultLink)
 
 	@scriptHandler.script(
 		# Translators: Description of the command that checks GitHub for add-on updates.
