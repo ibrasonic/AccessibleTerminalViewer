@@ -101,6 +101,24 @@ class DetectorTests(unittest.TestCase):
 		self.assertEqual(matches, ["auc"])
 		self.assertEqual(pending, "")
 
+	def test_stream_has_no_terminal_history_line_limit(self):
+		output = "".join(
+			"generic target line\n" if index == 25 else f"line {index}\n"
+			for index in range(20000)
+		)
+		pending = ""
+		matches = []
+		for offset in range(0, len(output), 137):
+			found, pending = detector.findStreamMatchingLines(
+				pending,
+				output[offset:offset + 137],
+				"target",
+			)
+			matches.extend(found)
+
+		self.assertEqual(matches, ["generic target line"])
+		self.assertEqual(pending, "")
+
 	def test_appended_interactive_output_is_detected(self):
 		previous = "tool running"
 		current = "tool running\nTARGET completed"
