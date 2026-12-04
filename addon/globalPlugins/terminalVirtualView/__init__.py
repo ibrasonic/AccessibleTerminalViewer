@@ -94,8 +94,11 @@ def _iterDescendants(root):
 
 def _getText(obj):
 	try:
-		info = obj.makeTextInfo(textInfos.POSITION_FIRST)
-		info.expand(textInfos.UNIT_STORY)
+		try:
+			info = obj.makeTextInfo(textInfos.POSITION_ALL)
+		except (AttributeError, LookupError, NotImplementedError, RuntimeError):
+			info = obj.makeTextInfo(textInfos.POSITION_FIRST)
+			info.expand(textInfos.UNIT_STORY)
 		text = getattr(info, "clipboardText", None)
 		if text is None:
 			text = info.text
