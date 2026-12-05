@@ -2,12 +2,6 @@
 # This file is covered by the GNU General Public License, version 2 or later.
 
 from difflib import SequenceMatcher
-import re
-
-
-_ANSI_SEQUENCE = re.compile(
-	r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))",
-)
 
 
 def _suffixPrefixOverlap(previous, current):
@@ -96,7 +90,7 @@ def findStreamMatchingLines(pendingLine, output, keyword):
 	keywordFolded = keyword.casefold()
 	results = []
 	for line in lines:
-		line = _ANSI_SEQUENCE.sub("", line).rstrip("\r")
+		line = line.rstrip("\r")
 		if keywordFolded in line.casefold():
 			results.append(line)
 	return results, pendingLine

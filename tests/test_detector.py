@@ -101,15 +101,6 @@ class DetectorTests(unittest.TestCase):
 		self.assertEqual(matches, ["auc"])
 		self.assertEqual(pending, "")
 
-	def test_stream_detection_ignores_ansi_formatting(self):
-		matches, pending = detector.findStreamMatchingLines(
-			"",
-			"\x1b[31mtarget\x1b[0m\n",
-			"target",
-		)
-		self.assertEqual(matches, ["target"])
-		self.assertEqual(pending, "")
-
 	def test_stream_has_no_terminal_history_line_limit(self):
 		output = "".join(
 			"generic target line\n" if index == 25 else f"line {index}\n"
