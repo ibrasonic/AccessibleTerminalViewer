@@ -81,6 +81,12 @@ class ResponsivenessTests(unittest.TestCase):
 		self.assertIn("plugin._handleLiveOutputLines(self, lines)", source)
 		self.assertIn("clsList.insert(0, MinttyLiveOutput)", source)
 
+	def test_mintty_logging_uses_cancellable_window_messages(self):
+		source = PLUGIN_PATH.read_text(encoding="utf-8")
+		self.assertIn("watchdog.cancellableSendMessage(", source)
+		self.assertIn("timeout=2000", source)
+		self.assertNotIn("winUser.sendMessage(", source)
+
 	def test_git_bash_monitoring_uses_incremental_secure_logs(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
 		self.assertIn("ensureMinttyLoggingConfiguration()", source)

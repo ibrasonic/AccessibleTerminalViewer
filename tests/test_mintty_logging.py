@@ -65,7 +65,6 @@ class MinttyLoggingTests(unittest.TestCase):
 
 	def test_incremental_reads_do_not_repeat_output(self):
 		logPath = minttyLogging.getLogPath(1234)
-		logPath.parent.mkdir(parents=True)
 		logPath.write_bytes(b"first\n")
 
 		first, offset = minttyLogging.readAppended(logPath, 0)
@@ -93,6 +92,20 @@ class MinttyLoggingTests(unittest.TestCase):
 	def test_log_path_rejects_invalid_process_ids(self):
 		with self.assertRaises(ValueError):
 			minttyLogging.getLogPath(0)
+
+	def test_reads_reject_paths_outside_the_owned_log_directory(self):
+		outsidePath = self.root / "mintty.1234.log"
+		outsidePath.write_text("private", encoding="utf-8")
+
+		with self.assertRaises(RuntimeError):
+			minttyLogging.readAppended(outsidePath, 0)
+
+	def test_log_directory_rejects_an_existing_file(self):
+		logDirectory = minttyLogging.getLogDirectory()
+		logDirectory.write_text("not a directory", encoding="utf-8")
+
+		with self.assertRaises(RuntimeError):
+			minttyLogging.ensureLogDirectory()
 
 
 if __name__ == "__main__":

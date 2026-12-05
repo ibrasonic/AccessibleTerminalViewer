@@ -20,6 +20,7 @@ from logHandler import log
 import scriptHandler
 import textInfos
 import ui
+import watchdog
 import winUser
 import wx
 
@@ -285,7 +286,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._monitor = None
 		self._monitorDialog = None
 		self._minttyPidsRequiringRestart = set()
-		cleanupMinttyLogs()
+		try:
+			cleanupMinttyLogs()
+		except Exception:
+			log.error("Unable to clean secure Git Bash monitoring logs", exc_info=True)
 		self._updateTimer = core.callLater(
 			10000,
 			self._updateManager.check,
@@ -634,11 +638,12 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		try:
 			if logPath.exists():
 				logPath.unlink()
-			winUser.sendMessage(
+			watchdog.cancellableSendMessage(
 				monitor["rootWindowHandle"] or monitor["windowHandle"],
 				winUser.WM_SYSCOMMAND,
 				_MINTTY_TOGGLE_LOGGING_COMMAND,
 				0,
+				timeout=2000,
 			)
 		except Exception:
 			log.error("Unable to enable secure Git Bash logging", exc_info=True)
@@ -767,11 +772,12 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return
 		if monitor["minttyLoggingEnabled"] and _monitorTargetIsAlive(monitor):
 			try:
-				winUser.sendMessage(
+				watchdog.cancellableSendMessage(
 					monitor["rootWindowHandle"] or monitor["windowHandle"],
 					winUser.WM_SYSCOMMAND,
 					_MINTTY_TOGGLE_LOGGING_COMMAND,
 					0,
+					timeout=2000,
 				)
 			except Exception:
 				log.error("Unable to disable Git Bash logging", exc_info=True)

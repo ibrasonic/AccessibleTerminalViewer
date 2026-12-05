@@ -54,7 +54,11 @@ def onUninstall():
 					exc_info=True,
 				)
 	logDirectory = Path(tempfile.gettempdir()) / "AccessibleTerminalViewer"
-	if not logDirectory.exists():
+	if (
+		not logDirectory.exists()
+		or logDirectory.is_symlink()
+		or not logDirectory.is_dir()
+	):
 		return
 	for path in logDirectory.iterdir():
 		if path.is_file() and not path.is_symlink() and _MINTTY_LOG.fullmatch(path.name):
