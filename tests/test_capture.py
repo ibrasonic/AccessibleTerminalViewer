@@ -51,8 +51,8 @@ def loadTerminalContextFunctions():
 	]
 	module = ast.Module(body=functions, type_ignores=[])
 	namespace = {
-		"_TERMINAL_APP_NAMES": {"windowsterminal"},
-		"_TERMINAL_WINDOW_CLASSES": {"termcontrol"},
+		"_TERMINAL_APP_NAMES": {"mintty", "windowsterminal"},
+		"_TERMINAL_WINDOW_CLASSES": {"mintty", "termcontrol"},
 		"comtypes": SimpleNamespace(COMError=RuntimeError),
 		"winUser": SimpleNamespace(
 			GA_ROOT=2,
@@ -147,6 +147,26 @@ class CaptureTests(unittest.TestCase):
 
 		self.assertFalse(
 			functions["_sameTerminalContext"](provider, notification),
+		)
+
+	def test_terminal_context_accepts_mintty_wrappers_from_same_process(self):
+		functions = loadTerminalContextFunctions()
+		appModule = SimpleNamespace(appName="mintty")
+		provider = SimpleNamespace(
+			windowHandle=1001,
+			appModule=appModule,
+			processID=26764,
+			windowClassName="mintty",
+		)
+		refreshedProvider = SimpleNamespace(
+			windowHandle=1101,
+			appModule=appModule,
+			processID=26764,
+			windowClassName="mintty",
+		)
+
+		self.assertTrue(
+			functions["_sameTerminalContext"](provider, refreshedProvider),
 		)
 
 	def test_mintty_live_lines_reach_native_nvda_and_monitor(self):

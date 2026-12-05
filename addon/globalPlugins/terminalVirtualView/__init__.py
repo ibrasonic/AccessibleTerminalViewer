@@ -107,14 +107,21 @@ def _sameTerminalContext(provider, obj):
 	objectHandle = getattr(obj, "windowHandle", None)
 	if providerHandle and providerHandle == objectHandle:
 		return True
-	providerRoot = _topLevelWindowHandle(provider)
-	objectRoot = _topLevelWindowHandle(obj)
-	if providerRoot and objectRoot:
-		return providerRoot == objectRoot
 	providerAppName, _ = _objectIdentity(provider)
 	objectAppName, _ = _objectIdentity(obj)
 	providerProcess = getattr(provider, "processID", None)
 	objectProcess = getattr(obj, "processID", None)
+	if (
+		providerAppName == "mintty"
+		and objectAppName == "mintty"
+		and providerProcess is not None
+		and providerProcess == objectProcess
+	):
+		return True
+	providerRoot = _topLevelWindowHandle(provider)
+	objectRoot = _topLevelWindowHandle(obj)
+	if providerRoot and objectRoot:
+		return providerRoot == objectRoot
 	return (
 		bool(providerAppName)
 		and providerAppName == objectAppName
