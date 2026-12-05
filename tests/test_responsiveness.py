@@ -85,6 +85,8 @@ class ResponsivenessTests(unittest.TestCase):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
 		self.assertIn("watchdog.cancellableSendMessage(", source)
 		self.assertIn("timeout=2000", source)
+		self.assertIn("_WM_SYSCOMMAND = 0x0112", source)
+		self.assertNotIn("winUser.WM_SYSCOMMAND", source)
 		self.assertNotIn("winUser.sendMessage(", source)
 
 	def test_git_bash_monitoring_uses_incremental_secure_logs(self):

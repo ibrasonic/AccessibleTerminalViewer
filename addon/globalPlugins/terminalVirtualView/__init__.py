@@ -74,6 +74,7 @@ _DOUBLE_PRESS_GRACE_MS = 75
 _MONITOR_FALLBACK_INTERVAL_MS = 5000
 _MONITOR_EVENT_INTERVAL_MS = 25
 _MINTTY_LOG_INTERVAL_MS = 50
+_WM_SYSCOMMAND = 0x0112
 _MINTTY_TOGGLE_LOGGING_COMMAND = 0x01F0
 _RESULT_TARGET_NAME_PREFIX = "AccessibleTerminalViewer result "
 _RESULT_TARGET_ID = re.compile(r"(?:#|^)(detectedResult\d+)$")
@@ -640,7 +641,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				logPath.unlink()
 			watchdog.cancellableSendMessage(
 				monitor["rootWindowHandle"] or monitor["windowHandle"],
-				winUser.WM_SYSCOMMAND,
+				_WM_SYSCOMMAND,
 				_MINTTY_TOGGLE_LOGGING_COMMAND,
 				0,
 				timeout=2000,
@@ -774,7 +775,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			try:
 				watchdog.cancellableSendMessage(
 					monitor["rootWindowHandle"] or monitor["windowHandle"],
-					winUser.WM_SYSCOMMAND,
+					_WM_SYSCOMMAND,
 					_MINTTY_TOGGLE_LOGGING_COMMAND,
 					0,
 					timeout=2000,
