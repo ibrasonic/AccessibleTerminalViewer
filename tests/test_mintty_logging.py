@@ -76,6 +76,13 @@ class MinttyLoggingTests(unittest.TestCase):
 		self.assertEqual(second, b"second\n")
 		self.assertEqual(offset, logPath.stat().st_size)
 
+	def test_discovers_msys_log_when_pid_differs_from_windows_pid(self):
+		expectedWindowsPath = minttyLogging.getLogPath(26764)
+		actualMsysPath = expectedWindowsPath.parent / "mintty.1965.log"
+		actualMsysPath.write_bytes(b"output\n")
+
+		self.assertEqual(minttyLogging.findLogPaths(), [actualMsysPath])
+
 	def test_cleanup_removes_only_owned_log_names(self):
 		logDirectory = minttyLogging.getLogDirectory()
 		logDirectory.mkdir(parents=True)

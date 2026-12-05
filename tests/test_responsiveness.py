@@ -93,6 +93,7 @@ class ResponsivenessTests(unittest.TestCase):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
 		self.assertIn("ensureMinttyLoggingConfiguration()", source)
 		self.assertIn("AccessibleTerminalViewerMinttyLogReader", source)
+		self.assertIn("findMinttyLogPaths()", source)
 		self.assertIn("readMinttyLog(", source)
 		self.assertIn("_MINTTY_TOGGLE_LOGGING_COMMAND", source)
 		self.assertIn("self._stopMinttyLogging(monitor)", source)

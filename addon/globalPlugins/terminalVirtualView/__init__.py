@@ -32,7 +32,7 @@ from .monitorDialog import (
 from .minttyLogging import (
 	cleanupLogs as cleanupMinttyLogs,
 	ensureConfiguration as ensureMinttyLoggingConfiguration,
-	getLogPath as getMinttyLogPath,
+	findLogPaths as findMinttyLogPaths,
 	readAppended as readMinttyLog,
 )
 from .semantic import buildDocument, buildResultsDocument
@@ -490,7 +490,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			"liveOutputChunks": [],
 			"liveOutputPendingLine": "",
 			"usesLiveOutput": False,
-			"minttyLogPath": getMinttyLogPath(processID) if isMintty else None,
+			"usesMinttyLog": isMintty,
+			"minttyLogPath": None,
 			"minttyLogOffset": 0,
 			"minttyLogDecoder": (
 				codecs.getincrementaldecoder("utf-8")(errors="replace")
@@ -513,7 +514,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if self._monitor and self._monitorTimer is None:
 			interval = (
 				_MINTTY_LOG_INTERVAL_MS
-				if self._monitor["minttyLogPath"]
+				if self._monitor["usesMinttyLog"]
 				else _MONITOR_FALLBACK_INTERVAL_MS
 			)
 			self._monitorTimer = core.callLater(
@@ -523,7 +524,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def _runFallbackMonitorCheck(self):
 		self._monitorTimer = None
-		if self._monitor and self._monitor["minttyLogPath"]:
+		if self._monitor and self._monitor["usesMinttyLog"]:
 			self._startMinttyLogRead(self._monitor)
 			return
 		if self._monitor and self._monitor["usesLiveOutput"]:
@@ -635,10 +636,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				self._stopMonitoring(showResults=False)
 
 	def _startMinttyLogging(self, monitor):
-		logPath = monitor["minttyLogPath"]
 		try:
-			if logPath.exists():
-				logPath.unlink()
+			cleanupMinttyLogs()
 			watchdog.cancellableSendMessage(
 				monitor["rootWindowHandle"] or monitor["windowHandle"],
 				_WM_SYSCOMMAND,
@@ -670,24 +669,36 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def _minttyLogReadWorker(self, monitor):
 		try:
-			data, offset = readMinttyLog(
-				monitor["minttyLogPath"],
-				monitor["minttyLogOffset"],
-			)
+			logPath = monitor["minttyLogPath"]
+			if logPath is None:
+				logPaths = findMinttyLogPaths()
+				if len(logPaths) > 1:
+					raise RuntimeError("Multiple Git Bash monitoring logs were created")
+				logPath = logPaths[0] if logPaths else None
+			if logPath is None:
+				data = b""
+				offset = monitor["minttyLogOffset"]
+			else:
+				data, offset = readMinttyLog(
+					logPath,
+					monitor["minttyLogOffset"],
+				)
 			error = None
 		except Exception as caughtError:
+			logPath = monitor["minttyLogPath"]
 			data = b""
 			offset = monitor["minttyLogOffset"]
 			error = caughtError
 		wx.CallAfter(
 			self._minttyLogReadFinished,
 			monitor,
+			logPath,
 			data,
 			offset,
 			error,
 		)
 
-	def _minttyLogReadFinished(self, monitor, data, offset, error):
+	def _minttyLogReadFinished(self, monitor, logPath, data, offset, error):
 		monitor["minttyLogReadRunning"] = False
 		if self._monitor is not monitor:
 			return
@@ -699,7 +710,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			ui.message(_("Git Bash monitoring stopped because its output log could not be read."))
 			self._stopMonitoring(showResults=False)
 			return
-		if monitor["minttyLogPath"].exists():
+		if logPath is not None:
+			monitor["minttyLogPath"] = logPath
+		if logPath is not None and logPath.exists():
 			monitor["minttyLogMissingChecks"] = 0
 		else:
 			monitor["minttyLogMissingChecks"] += 1
@@ -769,7 +782,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._captureResults(monitor, autoFocusContent=False)
 
 	def _stopMinttyLogging(self, monitor):
-		if not monitor["minttyLogPath"]:
+		if not monitor["usesMinttyLog"]:
 			return
 		if monitor["minttyLoggingEnabled"] and _monitorTargetIsAlive(monitor):
 			try:
@@ -784,17 +797,18 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				log.error("Unable to disable Git Bash logging", exc_info=True)
 		monitor["minttyLoggingEnabled"] = False
 		try:
-			data, offset = readMinttyLog(
-				monitor["minttyLogPath"],
-				monitor["minttyLogOffset"],
-			)
-			monitor["minttyLogOffset"] = offset
-			if data:
-				self._handleLiveOutput(
-					monitor,
-					monitor["minttyLogDecoder"].decode(data, final=True),
+			if monitor["minttyLogPath"] is not None:
+				data, offset = readMinttyLog(
+					monitor["minttyLogPath"],
+					monitor["minttyLogOffset"],
 				)
-			monitor["minttyLogPath"].unlink(missing_ok=True)
+				monitor["minttyLogOffset"] = offset
+				if data:
+					self._handleLiveOutput(
+						monitor,
+						monitor["minttyLogDecoder"].decode(data, final=True),
+					)
+				monitor["minttyLogPath"].unlink(missing_ok=True)
 		except Exception:
 			log.error("Unable to finish or remove the Git Bash monitoring log", exc_info=True)
 
@@ -892,7 +906,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		monitor = self._monitor
 		if not monitor or not _sameTerminalContext(monitor["provider"], obj):
 			return
-		if monitor["minttyLogPath"]:
+		if monitor["usesMinttyLog"]:
 			return
 		output = "".join(f"{line.rstrip()}\n" for line in lines if line.strip())
 		if not output:

@@ -50,6 +50,20 @@ def getLogPath(processID):
 	return ensureLogDirectory() / f"mintty.{processID}.log"
 
 
+def findLogPaths():
+	logDirectory = ensureLogDirectory()
+	return sorted(
+		path
+		for path in logDirectory.iterdir()
+		if (
+			path.is_file()
+			and not path.is_symlink()
+			and not _isReparsePoint(path)
+			and _LOG_FILE.fullmatch(path.name)
+		)
+	)
+
+
 def getConfigPath():
 	userProfile = os.environ.get("USERPROFILE")
 	if not userProfile:
@@ -149,6 +163,10 @@ def readAppended(path, offset):
 		path.is_symlink()
 		or path.parent.resolve() != logDirectory.resolve()
 		or not _LOG_FILE.fullmatch(path.name)
+		or (
+			path.exists()
+			and (_isReparsePoint(path) or not path.is_file())
+		)
 	):
 		raise RuntimeError("Refusing to read an untrusted Git Bash log path")
 	try:
