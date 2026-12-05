@@ -2,6 +2,7 @@
 # This file is covered by the GNU General Public License, version 2 or later.
 
 from collections import deque
+import codecs
 import os
 import re
 import threading
@@ -26,6 +27,12 @@ from .detector import findChangedMatchingLines, findStreamMatchingLines
 from .monitorDialog import (
 	LIFETIME_CONTINUOUS,
 	showMonitorDialog,
+)
+from .minttyLogging import (
+	cleanupLogs as cleanupMinttyLogs,
+	ensureConfiguration as ensureMinttyLoggingConfiguration,
+	getLogPath as getMinttyLogPath,
+	readAppended as readMinttyLog,
 )
 from .semantic import buildDocument, buildResultsDocument
 from .sounds import SoundPlayer
@@ -65,6 +72,8 @@ _SOUND_DIRECTORY = os.path.join(_ADDON_ROOT, "sounds")
 _DOUBLE_PRESS_GRACE_MS = 75
 _MONITOR_FALLBACK_INTERVAL_MS = 5000
 _MONITOR_EVENT_INTERVAL_MS = 25
+_MINTTY_LOG_INTERVAL_MS = 50
+_MINTTY_TOGGLE_LOGGING_COMMAND = 0x01F0
 _RESULT_TARGET_NAME_PREFIX = "AccessibleTerminalViewer result "
 _RESULT_TARGET_ID = re.compile(r"(?:#|^)(detectedResult\d+)$")
 _activePluginRef = None
@@ -275,6 +284,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._monitorEventTimer = None
 		self._monitor = None
 		self._monitorDialog = None
+		self._minttyPidsRequiringRestart = set()
+		cleanupMinttyLogs()
 		self._updateTimer = core.callLater(
 			10000,
 			self._updateManager.check,
@@ -286,6 +297,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._stopTimer("_viewerTimer")
 		self._stopTimer("_monitorTimer")
 		self._stopTimer("_monitorEventTimer")
+		self._stopMonitoring(showResults=False)
 		for attributeName in ("_monitorDialog",):
 			dialog = getattr(self, attributeName, None)
 			if dialog:
@@ -424,7 +436,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		provider, title = _findTerminalProvider()
 		if provider is None:
 			ui.message(
-				_("Start monitoring from Command Prompt, PowerShell, or Windows Terminal."),
+				_("Start monitoring from Command Prompt, PowerShell, Windows Terminal, or Git Bash."),
 			)
 			return
 		self._monitorDialog = showMonitorDialog(
@@ -437,6 +449,26 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def _startMonitoring(self, provider, title, options):
 		self._monitorDialog = None
+		appName, _windowClassName = _objectIdentity(provider)
+		isMintty = appName == "mintty"
+		if isMintty:
+			try:
+				configurationChanged = ensureMinttyLoggingConfiguration()
+			except Exception:
+				log.error("Unable to configure secure Git Bash logging", exc_info=True)
+				ui.message(_("Git Bash logging could not be configured."))
+				return
+			processID = getattr(provider, "processID", None)
+			if not processID:
+				ui.message(_("Git Bash monitoring could not identify the terminal process."))
+				return
+			if configurationChanged:
+				self._minttyPidsRequiringRestart.add(processID)
+			if processID in self._minttyPidsRequiringRestart:
+				ui.message(
+					_("Git Bash monitoring was configured. Close this Git Bash window, open a new one, and start monitoring again."),
+				)
+				return
 		monitor = {
 			"provider": provider,
 			"windowHandle": getattr(provider, "windowHandle", None),
@@ -453,20 +485,42 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			"liveOutputChunks": [],
 			"liveOutputPendingLine": "",
 			"usesLiveOutput": False,
+			"minttyLogPath": getMinttyLogPath(processID) if isMintty else None,
+			"minttyLogOffset": 0,
+			"minttyLogDecoder": (
+				codecs.getincrementaldecoder("utf-8")(errors="replace")
+				if isMintty
+				else None
+			),
+			"minttyLogReadRunning": False,
+			"minttyLogMissingChecks": 0,
+			"minttyLoggingEnabled": False,
+			"stopping": False,
 			"results": [],
 		}
 		self._monitor = monitor
+		if isMintty and not self._startMinttyLogging(monitor):
+			self._monitor = None
+			return
 		self._startMonitorSnapshot(monitor)
 
 	def _scheduleMonitorFallback(self):
 		if self._monitor and self._monitorTimer is None:
+			interval = (
+				_MINTTY_LOG_INTERVAL_MS
+				if self._monitor["minttyLogPath"]
+				else _MONITOR_FALLBACK_INTERVAL_MS
+			)
 			self._monitorTimer = core.callLater(
-				_MONITOR_FALLBACK_INTERVAL_MS,
+				interval,
 				self._runFallbackMonitorCheck,
 			)
 
 	def _runFallbackMonitorCheck(self):
 		self._monitorTimer = None
+		if self._monitor and self._monitor["minttyLogPath"]:
+			self._startMinttyLogRead(self._monitor)
+			return
 		if self._monitor and self._monitor["usesLiveOutput"]:
 			self._scheduleMonitorFallback()
 			return
@@ -562,6 +616,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				)
 		self._soundPlayer.play("DetectedSound.mp3")
 		if (
+				not monitor["stopping"]
+				and
 				monitor["showAutomatically"]
 				and not monitor["automaticViewShown"]
 		):
@@ -570,8 +626,105 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					monitor,
 					autoFocusContent=True,
 				)
-		if monitor["lifetime"] != LIFETIME_CONTINUOUS:
+		if not monitor["stopping"] and monitor["lifetime"] != LIFETIME_CONTINUOUS:
 				self._stopMonitoring(showResults=False)
+
+	def _startMinttyLogging(self, monitor):
+		logPath = monitor["minttyLogPath"]
+		try:
+			if logPath.exists():
+				logPath.unlink()
+			winUser.sendMessage(
+				monitor["rootWindowHandle"] or monitor["windowHandle"],
+				winUser.WM_SYSCOMMAND,
+				_MINTTY_TOGGLE_LOGGING_COMMAND,
+				0,
+			)
+		except Exception:
+			log.error("Unable to enable secure Git Bash logging", exc_info=True)
+			ui.message(_("Git Bash logging could not be started."))
+			return False
+		monitor["minttyLoggingEnabled"] = True
+		monitor["usesLiveOutput"] = True
+		log.info("Monitoring Git Bash through its secure per-session log")
+		return True
+
+	def _startMinttyLogRead(self, monitor):
+		if self._monitor is not monitor:
+			return
+		if monitor["minttyLogReadRunning"]:
+			return
+		monitor["minttyLogReadRunning"] = True
+		threading.Thread(
+			target=self._minttyLogReadWorker,
+			args=(monitor,),
+			name="AccessibleTerminalViewerMinttyLogReader",
+			daemon=True,
+		).start()
+
+	def _minttyLogReadWorker(self, monitor):
+		try:
+			data, offset = readMinttyLog(
+				monitor["minttyLogPath"],
+				monitor["minttyLogOffset"],
+			)
+			error = None
+		except Exception as caughtError:
+			data = b""
+			offset = monitor["minttyLogOffset"]
+			error = caughtError
+		wx.CallAfter(
+			self._minttyLogReadFinished,
+			monitor,
+			data,
+			offset,
+			error,
+		)
+
+	def _minttyLogReadFinished(self, monitor, data, offset, error):
+		monitor["minttyLogReadRunning"] = False
+		if self._monitor is not monitor:
+			return
+		if error:
+			log.error(
+				"Unable to read the Git Bash monitoring log",
+				exc_info=(type(error), error, error.__traceback__),
+			)
+			ui.message(_("Git Bash monitoring stopped because its output log could not be read."))
+			self._stopMonitoring(showResults=False)
+			return
+		if monitor["minttyLogPath"].exists():
+			monitor["minttyLogMissingChecks"] = 0
+		else:
+			monitor["minttyLogMissingChecks"] += 1
+			if monitor["minttyLogMissingChecks"] >= 20:
+				ui.message(
+					_("Git Bash did not activate output logging. Close this Git Bash window, open a new one, and try again."),
+				)
+				self._stopMonitoring(showResults=False)
+				return
+		monitor["minttyLogOffset"] = offset
+		if data:
+			output = monitor["minttyLogDecoder"].decode(data)
+			self._handleLiveOutput(monitor, output)
+		if self._monitor is monitor:
+			self._scheduleMonitorFallback()
+
+	def _handleLiveOutput(self, monitor, output):
+		if not output:
+			return
+		monitor["liveOutputChunks"].append(output)
+		matches, pendingLine = findStreamMatchingLines(
+			monitor["liveOutputPendingLine"],
+			output,
+			monitor["keyword"],
+		)
+		monitor["liveOutputPendingLine"] = pendingLine
+		if matches:
+			self._handleMonitorMatches(
+				monitor,
+				[(None, line) for line in matches],
+			)
 
 	def _recoverMonitorProvider(self, monitor):
 		provider, title = _findTerminalProvider()
@@ -592,17 +745,51 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def _stopMonitoring(self, showResults):
 		monitor = self._monitor
-		self._monitor = None
+		if monitor and monitor["stopping"]:
+			return
+		if monitor:
+			monitor["stopping"] = True
 		self._stopTimer("_monitorTimer")
 		self._stopTimer("_monitorEventTimer")
 		if not monitor:
 			return
+		self._stopMinttyLogging(monitor)
+		self._monitor = None
 		if not showResults:
 			return
 		if not monitor["results"]:
 			ui.message(_("Monitoring stopped. No matching terminal text was detected."))
 			return
 		self._captureResults(monitor, autoFocusContent=False)
+
+	def _stopMinttyLogging(self, monitor):
+		if not monitor["minttyLogPath"]:
+			return
+		if monitor["minttyLoggingEnabled"] and _monitorTargetIsAlive(monitor):
+			try:
+				winUser.sendMessage(
+					monitor["rootWindowHandle"] or monitor["windowHandle"],
+					winUser.WM_SYSCOMMAND,
+					_MINTTY_TOGGLE_LOGGING_COMMAND,
+					0,
+				)
+			except Exception:
+				log.error("Unable to disable Git Bash logging", exc_info=True)
+		monitor["minttyLoggingEnabled"] = False
+		try:
+			data, offset = readMinttyLog(
+				monitor["minttyLogPath"],
+				monitor["minttyLogOffset"],
+			)
+			monitor["minttyLogOffset"] = offset
+			if data:
+				self._handleLiveOutput(
+					monitor,
+					monitor["minttyLogDecoder"].decode(data, final=True),
+				)
+			monitor["minttyLogPath"].unlink(missing_ok=True)
+		except Exception:
+			log.error("Unable to finish or remove the Git Bash monitoring log", exc_info=True)
 
 	def _captureResults(self, monitor, autoFocusContent):
 		if monitor["liveOutputChunks"]:
@@ -692,22 +879,13 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if not monitor["usesLiveOutput"]:
 			log.info("Monitoring live Windows Terminal output notifications")
 		monitor["usesLiveOutput"] = True
-		monitor["liveOutputChunks"].append(displayString)
-		matches, pendingLine = findStreamMatchingLines(
-			monitor["liveOutputPendingLine"],
-			displayString,
-			monitor["keyword"],
-		)
-		monitor["liveOutputPendingLine"] = pendingLine
-		if matches:
-			self._handleMonitorMatches(
-				monitor,
-				[(None, line) for line in matches],
-			)
+		self._handleLiveOutput(monitor, displayString)
 
 	def _handleLiveOutputLines(self, obj, lines):
 		monitor = self._monitor
 		if not monitor or not _sameTerminalContext(monitor["provider"], obj):
+			return
+		if monitor["minttyLogPath"]:
 			return
 		output = "".join(f"{line.rstrip()}\n" for line in lines if line.strip())
 		if not output:
@@ -715,18 +893,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if not monitor["usesLiveOutput"]:
 			log.info("Monitoring live Git Bash output lines")
 		monitor["usesLiveOutput"] = True
-		monitor["liveOutputChunks"].append(output)
-		matches, pendingLine = findStreamMatchingLines(
-			monitor["liveOutputPendingLine"],
-			output,
-			monitor["keyword"],
-		)
-		monitor["liveOutputPendingLine"] = pendingLine
-		if matches:
-			self._handleMonitorMatches(
-				monitor,
-				[(None, line) for line in matches],
-			)
+		self._handleLiveOutput(monitor, output)
 
 	def event_foreground(self, obj, nextHandler):
 		nextHandler()
