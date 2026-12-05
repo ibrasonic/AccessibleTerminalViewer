@@ -293,8 +293,13 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._monitorEventTimer = None
 		self._monitor = None
 		self._monitorDialog = None
-		self._minttyPidsRequiringRestart = set()
 		self._minttyLogSessions = {}
+		self._minttyLoggingConfigured = False
+		try:
+			ensureMinttyLoggingConfiguration()
+			self._minttyLoggingConfigured = True
+		except Exception:
+			log.error("Unable to configure secure Git Bash logging", exc_info=True)
 		try:
 			cleanupMinttyLogs()
 		except Exception:
@@ -472,22 +477,17 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		isMintty = appName == "mintty"
 		processID = None
 		if isMintty:
-			try:
-				configurationChanged = ensureMinttyLoggingConfiguration()
-			except Exception:
-				log.error("Unable to configure secure Git Bash logging", exc_info=True)
-				ui.message(_("Git Bash logging could not be configured."))
-				return
+			if not self._minttyLoggingConfigured:
+				try:
+					ensureMinttyLoggingConfiguration()
+					self._minttyLoggingConfigured = True
+				except Exception:
+					log.error("Unable to configure secure Git Bash logging", exc_info=True)
+					ui.message(_("Git Bash logging could not be configured."))
+					return
 			processID = getattr(provider, "processID", None)
 			if not processID:
 				ui.message(_("Git Bash monitoring could not identify the terminal process."))
-				return
-			if configurationChanged:
-				self._minttyPidsRequiringRestart.add(processID)
-			if processID in self._minttyPidsRequiringRestart:
-				ui.message(
-					_("Git Bash monitoring was configured. Close this Git Bash window, open a new one, and start monitoring again."),
-				)
 				return
 		rootWindowHandle = _topLevelWindowHandle(provider)
 		minttyLogPath = None

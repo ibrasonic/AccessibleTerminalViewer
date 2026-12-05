@@ -92,6 +92,9 @@ class ResponsivenessTests(unittest.TestCase):
 	def test_git_bash_monitoring_uses_incremental_secure_logs(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
 		self.assertIn("ensureMinttyLoggingConfiguration()", source)
+		self.assertIn("self._minttyLoggingConfigured = True", source)
+		self.assertNotIn("_minttyPidsRequiringRestart", source)
+		self.assertNotIn("Git Bash monitoring was configured. Close this Git Bash window", source)
 		self.assertIn("AccessibleTerminalViewerMinttyLogReader", source)
 		self.assertIn("findMinttyLogPaths()", source)
 		self.assertIn("readMinttyLog(", source)
