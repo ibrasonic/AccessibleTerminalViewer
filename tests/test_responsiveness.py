@@ -97,6 +97,9 @@ class ResponsivenessTests(unittest.TestCase):
 		self.assertIn("readMinttyLog(", source)
 		self.assertIn("_MINTTY_TOGGLE_LOGGING_COMMAND", source)
 		self.assertIn("self._stopMinttyLogging(monitor)", source)
+		self.assertIn("self._minttyLogSessions", source)
+		self.assertIn("minttyLogPath.stat().st_size", source)
+		self.assertIn("self._rememberMinttyLogSession(", source)
 
 
 if __name__ == "__main__":

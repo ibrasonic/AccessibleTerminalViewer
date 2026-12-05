@@ -20,7 +20,7 @@ _PROMPT = re.compile(
 _KALI_PROMPT_TOP = re.compile(r"^\s*┌──\([^)]+\)-\[[^\]]+\]\s*$")
 _KALI_PROMPT_COMMAND = re.compile(r"^\s*└─[$#](?:\s.*)?$")
 _GIT_BASH_PROMPT_TOP = re.compile(
-	r"^\s*[\w.-]+@[\w.-]+\s+(?:MINGW(?:32|64)|MSYS|UCRT64)\s+.+$",
+	r"^\s*[^\s@]+@[^\s]+\s+(?:MINGW(?:32|64)|MSYS|UCRT64)\s+.+$",
 	re.IGNORECASE,
 )
 _GIT_BASH_PROMPT_COMMAND = re.compile(r"^\s*[$#](?:\s.*)?$")

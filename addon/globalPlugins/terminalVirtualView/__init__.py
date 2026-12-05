@@ -294,6 +294,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._monitor = None
 		self._monitorDialog = None
 		self._minttyPidsRequiringRestart = set()
+		self._minttyLogSessions = {}
 		try:
 			cleanupMinttyLogs()
 		except Exception:
@@ -310,6 +311,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._stopTimer("_monitorTimer")
 		self._stopTimer("_monitorEventTimer")
 		self._stopMonitoring(showResults=False)
+		try:
+			cleanupMinttyLogs()
+		except Exception:
+			log.error("Unable to clean secure Git Bash monitoring logs", exc_info=True)
+		self._minttyLogSessions.clear()
 		for attributeName in ("_monitorDialog",):
 			dialog = getattr(self, attributeName, None)
 			if dialog:
@@ -328,6 +334,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		gesture="kb:nvda+shift+v",
 	)
 	def script_openTerminalVirtualView(self, gesture):
+		self._cleanupDeadMinttyLogSessions()
 		if scriptHandler.getLastScriptRepeatCount() > 0:
 			self._stopTimer("_viewerTimer")
 			if self._monitor:
@@ -463,6 +470,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._monitorDialog = None
 		appName, _windowClassName = _objectIdentity(provider)
 		isMintty = appName == "mintty"
+		processID = None
 		if isMintty:
 			try:
 				configurationChanged = ensureMinttyLoggingConfiguration()
@@ -481,10 +489,21 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					_("Git Bash monitoring was configured. Close this Git Bash window, open a new one, and start monitoring again."),
 				)
 				return
+		rootWindowHandle = _topLevelWindowHandle(provider)
+		minttyLogPath = None
+		minttyLogOffset = 0
+		if isMintty:
+			minttyLogPath = self._getMinttySessionLogPath(
+				processID,
+				rootWindowHandle,
+			)
+			if minttyLogPath is not None:
+				minttyLogOffset = minttyLogPath.stat().st_size
 		monitor = {
 			"provider": provider,
 			"windowHandle": getattr(provider, "windowHandle", None),
-			"rootWindowHandle": _topLevelWindowHandle(provider),
+			"rootWindowHandle": rootWindowHandle,
+			"processID": processID,
 			"title": title,
 			"keyword": options["keyword"],
 			"lifetime": options["lifetime"],
@@ -498,8 +517,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			"liveOutputPendingLine": "",
 			"usesLiveOutput": False,
 			"usesMinttyLog": isMintty,
-			"minttyLogPath": None,
-			"minttyLogOffset": 0,
+			"minttyLogPath": minttyLogPath,
+			"minttyLogOffset": minttyLogOffset,
+			"minttyExistingLogPaths": set(),
 			"minttyLogDecoder": (
 				codecs.getincrementaldecoder("utf-8")(errors="replace")
 				if isMintty
@@ -642,9 +662,71 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if not monitor["stopping"] and monitor["lifetime"] != LIFETIME_CONTINUOUS:
 				self._stopMonitoring(showResults=False)
 
+	def _cleanupDeadMinttyLogSessions(self):
+		for processID, session in list(self._minttyLogSessions.items()):
+				rootWindowHandle = session["rootWindowHandle"]
+				logPath = session["path"]
+				if (
+					logPath.exists()
+					and (
+						rootWindowHandle is None
+						or winUser.isWindow(rootWindowHandle)
+					)
+				):
+					continue
+				try:
+					logPath.unlink(missing_ok=True)
+				except OSError:
+					log.error("Unable to remove a closed Git Bash session log", exc_info=True)
+				del self._minttyLogSessions[processID]
+
+	def _getMinttySessionLogPath(self, processID, rootWindowHandle):
+		self._cleanupDeadMinttyLogSessions()
+		session = self._minttyLogSessions.get(processID)
+		if not session:
+				return None
+		if (
+				session["rootWindowHandle"] is not None
+				and rootWindowHandle is not None
+				and session["rootWindowHandle"] != rootWindowHandle
+		):
+				try:
+					session["path"].unlink(missing_ok=True)
+				except OSError:
+					log.error("Unable to remove a replaced Git Bash session log", exc_info=True)
+				del self._minttyLogSessions[processID]
+				return None
+		return session["path"]
+
+	def _findMinttyLogPath(self, monitor):
+		if monitor["minttyLogPath"] is not None:
+				return monitor["minttyLogPath"]
+		logPaths = [
+				path
+				for path in findMinttyLogPaths()
+				if path not in monitor["minttyExistingLogPaths"]
+		]
+		if len(logPaths) > 1:
+				raise RuntimeError("Multiple Git Bash monitoring logs were created")
+		return logPaths[0] if logPaths else None
+
+	def _rememberMinttyLogSession(self, monitor, logPath):
+		processID = monitor["processID"]
+		if processID is None or logPath is None:
+				return
+		self._minttyLogSessions[processID] = {
+				"path": logPath,
+				"rootWindowHandle": monitor["rootWindowHandle"],
+		}
+
 	def _startMinttyLogging(self, monitor):
 		try:
-			cleanupMinttyLogs()
+			preservedPaths = [
+				session["path"]
+				for session in self._minttyLogSessions.values()
+			]
+			cleanupMinttyLogs(exclude=preservedPaths)
+			monitor["minttyExistingLogPaths"] = set(findMinttyLogPaths())
 			watchdog.cancellableSendMessage(
 				monitor["rootWindowHandle"] or monitor["windowHandle"],
 				_WM_SYSCOMMAND,
@@ -676,12 +758,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def _minttyLogReadWorker(self, monitor):
 		try:
-			logPath = monitor["minttyLogPath"]
-			if logPath is None:
-				logPaths = findMinttyLogPaths()
-				if len(logPaths) > 1:
-					raise RuntimeError("Multiple Git Bash monitoring logs were created")
-				logPath = logPaths[0] if logPaths else None
+			logPath = self._findMinttyLogPath(monitor)
 			if logPath is None:
 				data = b""
 				offset = monitor["minttyLogOffset"]
@@ -719,6 +796,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return
 		if logPath is not None:
 			monitor["minttyLogPath"] = logPath
+			self._rememberMinttyLogSession(monitor, logPath)
 		if logPath is not None and logPath.exists():
 			monitor["minttyLogMissingChecks"] = 0
 		else:
@@ -804,6 +882,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				log.error("Unable to disable Git Bash logging", exc_info=True)
 		monitor["minttyLoggingEnabled"] = False
 		try:
+			if monitor["minttyLogPath"] is None:
+				monitor["minttyLogPath"] = self._findMinttyLogPath(monitor)
 			if monitor["minttyLogPath"] is not None:
 				data, offset = readMinttyLog(
 					monitor["minttyLogPath"],
@@ -815,7 +895,17 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 						monitor,
 						monitor["minttyLogDecoder"].decode(data, final=True),
 					)
-				monitor["minttyLogPath"].unlink(missing_ok=True)
+				if _monitorTargetIsAlive(monitor):
+					self._rememberMinttyLogSession(
+						monitor,
+						monitor["minttyLogPath"],
+					)
+				else:
+					monitor["minttyLogPath"].unlink(missing_ok=True)
+					self._minttyLogSessions.pop(
+						monitor["processID"],
+						None,
+					)
 		except Exception:
 			log.error("Unable to finish or remove the Git Bash monitoring log", exc_info=True)
 
@@ -925,6 +1015,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def event_foreground(self, obj, nextHandler):
 		nextHandler()
+		self._cleanupDeadMinttyLogSessions()
 		if self._monitor and not _monitorTargetIsAlive(self._monitor):
 			self._stopMonitoring(showResults=False)
 

@@ -96,6 +96,19 @@ class MinttyLoggingTests(unittest.TestCase):
 		self.assertFalse(owned.exists())
 		self.assertTrue(unrelated.exists())
 
+	def test_cleanup_preserves_excluded_live_session_log(self):
+		logDirectory = minttyLogging.getLogDirectory()
+		logDirectory.mkdir(parents=True)
+		active = logDirectory / "mintty.1234.log"
+		stale = logDirectory / "mintty.5678.log"
+		active.write_text("active", encoding="utf-8")
+		stale.write_text("stale", encoding="utf-8")
+
+		minttyLogging.cleanupLogs(exclude=[active])
+
+		self.assertTrue(active.exists())
+		self.assertFalse(stale.exists())
+
 	def test_log_path_rejects_invalid_process_ids(self):
 		with self.assertRaises(ValueError):
 			minttyLogging.getLogPath(0)

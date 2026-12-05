@@ -82,6 +82,20 @@ class BuildDocumentTests(unittest.TestCase):
 			document,
 		)
 
+	def test_domain_git_bash_prompts_become_headings(self):
+		document = semantic.buildDocument(
+			r"REDMOND\t-ibadawy@IBRASONIC UCRT64 ~" "\n"
+			"$ echo auc\n"
+			"auc",
+			"Git Bash",
+		)
+
+		self.assertIn(
+			r"<h2>REDMOND\t-ibadawy@IBRASONIC UCRT64 ~<br>"
+			"$ echo auc</h2>",
+			document,
+		)
+
 	def test_powershell_fixed_width_output_becomes_table(self):
 		document = semantic.buildDocument(
 			"PS C:\\> Get-Process\n"
