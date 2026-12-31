@@ -37,9 +37,16 @@
 
 	<h2>Installation</h2>
 	<ol>
-		<li>Download and open the AccessibleTerminalViewer add-on package.</li>
-		<li>Confirm installation in NVDA.</li>
-		<li>Restart NVDA.</li>
+		<li>Download both packages from GitHub Releases.</li>
+		<li>
+			Open AccessibleTerminalViewer-1.0.1.nvda-addon, confirm installation,
+			and restart NVDA.
+		</li>
+		<li>
+			For VS Code terminal support, install
+			AccessibleTerminalViewer-VSCode-1.0.1.vsix with VS Code's
+			Extensions: Install from VSIX... command, then restart VS Code.
+		</li>
 	</ol>
 	<h2>Open the terminal viewer</h2>
 	<p>
@@ -48,10 +55,12 @@
 	</p>
 	<p>
 		In Visual Studio Code, keep focus in the integrated terminal and use the
-		same shortcut. The add-on reads the accessible terminal scrollback from top
-		to bottom, restores the terminal to the latest output, and opens the
-		captured content in the structured viewer. It does not open VS Code's
-		Accessible View.
+		same shortcut. The local companion extension uses VS Code's own terminal
+		selection commands to capture the complete retained scrollback. The NVDA
+		add-on preserves and restores the full Windows clipboard through OLE,
+		receives the snapshot through an authenticated loopback connection, and
+		opens it in the structured viewer. It does not open VS Code's Accessible
+		View or scrape Chromium accessibility text.
 	</p>
 	<ul>
 		<li>H or Shift+H: move between command headings.</li>
@@ -106,6 +115,11 @@
 	<h2>Important notes</h2>
 	<ul>
 		<li>Terminal content stays on the computer.</li>
+		<li>
+			The VS Code bridge listens only on the local IPv4 loopback interface.
+			Each VS Code window uses a random authentication token stored under the
+			current Windows user's local application-data directory.
+		</li>
 		<li>Only text exposed by the terminal accessibility API can be displayed.</li>
 		<li>Snapshot viewing cannot recover text already removed from terminal scrollback.</li>
 		<li>Native Git Bash retains complete new output only while monitoring is active.</li>

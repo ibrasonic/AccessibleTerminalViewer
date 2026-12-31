@@ -21,10 +21,13 @@ Requires NVDA 2024.1 or later. Last tested with NVDA 2026.3.1.
 
 ## Installation
 
-1. Download the package from
+1. Download both packages from
    [GitHub Releases](https://github.com/ibrasonic/AccessibleTerminalViewer/releases/latest).
-2. Open it and confirm installation in NVDA.
-3. Restart NVDA.
+2. Open `AccessibleTerminalViewer-1.0.1.nvda-addon`, confirm installation, and
+   restart NVDA.
+3. For VS Code terminal support, install
+   `AccessibleTerminalViewer-VSCode-1.0.1.vsix` from VS Code's
+   **Extensions: Install from VSIX...** command, then restart VS Code.
 
 The installer removes the obsolete `terminalVirtualView` add-on after restart.
 
@@ -34,9 +37,11 @@ Focus a supported terminal and press **NVDA+Shift+V**. The viewer opens
 immediately without waiting for a second key press.
 
 In VS Code, keep focus in the integrated terminal and use the same shortcut.
-The add-on reads the accessible terminal scrollback from top to bottom, restores
-the terminal to the latest output, and opens the captured content in the
-structured viewer. It does not open VS Code's Accessible View.
+The local companion extension uses VS Code's own terminal selection commands to
+capture the complete retained scrollback. The NVDA add-on preserves and restores
+the full Windows clipboard through OLE, receives the snapshot through an
+authenticated loopback connection, and opens it in the structured viewer. It
+does not open VS Code's Accessible View or scrape Chromium accessibility text.
 
 - **H** or **Shift+H:** move between command headings.
 - **T** or **Shift+T:** move between tables.
@@ -92,8 +97,11 @@ NVDA's Input Gestures dialog under Text Review.
 
 ## Important notes
 
-- Terminal content stays on your computer. Network access is used only for
-  GitHub update checks and downloads.
+- Terminal content stays on your computer. External network access is used only
+  for GitHub update checks and downloads.
+- The VS Code bridge listens only on the local IPv4 loopback interface. Each
+  VS Code window uses a random authentication token stored under the current
+  Windows user's local application-data directory.
 - The add-on works only with text exposed by the terminal accessibility API.
 - Snapshot viewing cannot recover text already removed from terminal scrollback.
 - Native Git Bash can retain complete new output only while monitoring is active.
@@ -108,6 +116,9 @@ Build:
 ```powershell
 .\build.ps1
 ```
+
+The build creates both the NVDA add-on and the companion VS Code VSIX under
+`dist`. Node.js is required to package the VS Code extension.
 
 Test:
 

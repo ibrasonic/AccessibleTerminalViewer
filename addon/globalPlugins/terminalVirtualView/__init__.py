@@ -15,7 +15,6 @@ import controlTypes
 import core
 import globalPluginHandler
 import globalVars
-import keyboardHandler
 from logHandler import log
 import scriptHandler
 import textInfos
@@ -38,6 +37,11 @@ from .minttyLogging import (
 from .semantic import buildDocument, buildResultsDocument
 from .sounds import SoundPlayer
 from .updater import UpdateManager
+from .vscodeBridge import (
+	BridgeError as VsCodeBridgeError,
+	ClipboardSnapshot,
+	requestSnapshot as requestVsCodeSnapshot,
+)
 
 addonHandler.initTranslation()
 
@@ -78,10 +82,6 @@ _SOUND_DIRECTORY = os.path.join(_ADDON_ROOT, "sounds")
 _MONITOR_FALLBACK_INTERVAL_MS = 5000
 _MONITOR_EVENT_INTERVAL_MS = 25
 _MINTTY_LOG_INTERVAL_MS = 50
-_VSCODE_SCROLL_WAIT_MS = 50
-_VSCODE_SCROLL_INITIAL_WAIT_MS = 100
-_VSCODE_SCROLL_MAX_UNCHANGED_POLLS = 5
-_VSCODE_SCROLL_MAX_PAGES = 500
 _WM_SYSCOMMAND = 0x0112
 _MINTTY_TOGGLE_LOGGING_COMMAND = 0x01F0
 _RESULT_TARGET_NAME_PREFIX = "AccessibleTerminalViewer result "
@@ -233,14 +233,6 @@ def _getText(obj):
 	return (text or "").replace("\0", " ").rstrip()
 
 
-def _appendViewportLines(lines, nextLines):
-	maxOverlap = min(len(lines), len(nextLines))
-	for overlap in range(maxOverlap, 0, -1):
-		if lines[-overlap:] == nextLines[:overlap]:
-			return [*lines, *nextLines[overlap:]]
-	return [*lines, *nextLines]
-
-
 def _findTerminalProvider():
 	focus = api.getFocusObject()
 	foreground = api.getForegroundObject()
@@ -374,8 +366,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._buildingView = False
 		self._monitorTimer = None
 		self._monitorEventTimer = None
-		self._vsCodeCaptureTimer = None
-		self._vsCodeCaptureRequest = None
 		self._monitor = None
 		self._monitorDialog = None
 		self._minttyLogSessions = {}
@@ -399,8 +389,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		global _activePluginRef
 		self._stopTimer("_monitorTimer")
 		self._stopTimer("_monitorEventTimer")
-		self._stopTimer("_vsCodeCaptureTimer")
-		self._vsCodeCaptureRequest = None
 		self._stopMonitoring(showResults=False)
 		try:
 			cleanupMinttyLogs()
@@ -473,7 +461,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._capturing = True
 		self._soundPlayer.play("AnalyzingSound.mp3")
 		if _isVsCodeTerminalObject(provider):
-			return self._startVsCodeViewportCapture(provider, onCaptured)
+			return self._startVsCodeBridgeCapture(onCaptured)
 		threading.Thread(
 			target=self._captureWorker,
 			args=(provider, onCaptured),
@@ -482,89 +470,83 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		).start()
 		return True
 
-	def _startVsCodeViewportCapture(self, provider, onCaptured):
-		self._vsCodeCaptureRequest = {
-			"provider": provider,
-			"onCaptured": onCaptured,
-			"lines": [],
-			"lastText": None,
-			"unchangedPolls": 0,
-			"pages": 0,
-		}
+	def _startVsCodeBridgeCapture(self, onCaptured):
 		try:
-			keyboardHandler.KeyboardInputGesture.fromName("control+home").send()
+			clipboardSnapshot = ClipboardSnapshot.capture()
 		except Exception:
-			log.error("Unable to scroll to the top of the VS Code terminal", exc_info=True)
-			self._vsCodeCaptureRequest = None
+			log.error("Unable to preserve the clipboard for VS Code capture", exc_info=True)
 			self._capturing = False
-			ui.message(_("The VS Code terminal buffer could not be captured."))
+			ui.message(_("The clipboard could not be preserved, so the VS Code terminal was not captured."))
 			return False
-		self._vsCodeCaptureTimer = core.callLater(
-			_VSCODE_SCROLL_INITIAL_WAIT_MS,
-			self._captureVsCodeViewport,
-		)
+		threading.Thread(
+			target=self._captureVsCodeBridgeWorker,
+			args=(clipboardSnapshot, onCaptured),
+			name="AccessibleTerminalViewerVSCodeBridge",
+			daemon=True,
+		).start()
 		return True
 
-	def _captureVsCodeViewport(self):
-		self._vsCodeCaptureTimer = None
-		request = self._vsCodeCaptureRequest
-		if request is None:
-			return
-		provider, _title = _findTerminalProvider()
-		if provider is None or not _sameTerminalContext(request["provider"], provider):
-			self._finishVsCodeViewportCapture("")
-			return
-		text = _getText(provider)
-		if not text:
-			request["unchangedPolls"] += 1
-			if request["unchangedPolls"] < _VSCODE_SCROLL_MAX_UNCHANGED_POLLS:
-				self._scheduleVsCodeViewportCapture()
-				return
-			self._finishVsCodeViewportCapture("")
-			return
-		if text == request["lastText"]:
-			request["unchangedPolls"] += 1
-			if request["unchangedPolls"] < _VSCODE_SCROLL_MAX_UNCHANGED_POLLS:
-				self._scheduleVsCodeViewportCapture()
-				return
-			self._finishVsCodeViewportCapture("\n".join(request["lines"]).rstrip())
-			return
-		request["unchangedPolls"] = 0
-		request["lastText"] = text
-		request["lines"] = _appendViewportLines(
-			request["lines"],
-			text.splitlines(),
-		)
-		request["pages"] += 1
-		if request["pages"] >= _VSCODE_SCROLL_MAX_PAGES:
-			log.warning(
-				"Stopped VS Code terminal capture after %s viewports",
-				_VSCODE_SCROLL_MAX_PAGES,
+	def _captureVsCodeBridgeWorker(self, clipboardSnapshot, onCaptured):
+		try:
+			result = requestVsCodeSnapshot()
+		except VsCodeBridgeError as error:
+			wx.CallAfter(
+				self._vsCodeBridgeCaptureFailed,
+				error,
+				clipboardSnapshot,
 			)
-			self._finishVsCodeViewportCapture("\n".join(request["lines"]).rstrip())
 			return
-		try:
-			keyboardHandler.KeyboardInputGesture.fromName("shift+pageDown").send()
 		except Exception:
-			log.error("Unable to scroll the VS Code terminal during capture", exc_info=True)
-			self._finishVsCodeViewportCapture("\n".join(request["lines"]).rstrip())
+			log.error("Unable to capture the VS Code terminal through its bridge", exc_info=True)
+			wx.CallAfter(
+				self._vsCodeBridgeCaptureFailed,
+				VsCodeBridgeError("captureFailed"),
+				clipboardSnapshot,
+			)
 			return
-		self._scheduleVsCodeViewportCapture()
-
-	def _scheduleVsCodeViewportCapture(self):
-		self._vsCodeCaptureTimer = core.callLater(
-			_VSCODE_SCROLL_WAIT_MS,
-			self._captureVsCodeViewport,
+		wx.CallAfter(
+			self._vsCodeBridgeCaptureFinished,
+			result,
+			clipboardSnapshot,
+			onCaptured,
 		)
 
-	def _finishVsCodeViewportCapture(self, text):
-		request = self._vsCodeCaptureRequest
-		self._vsCodeCaptureRequest = None
+	def _vsCodeBridgeCaptureFinished(self, result, clipboardSnapshot, onCaptured):
 		try:
-			keyboardHandler.KeyboardInputGesture.fromName("control+end").send()
-		except Exception:
-			log.error("Unable to restore the VS Code terminal scroll position", exc_info=True)
-		self._captureFinished(text, request["onCaptured"] if request else lambda _text: None)
+			if result["copied"]:
+				clipboardSnapshot.restoreIfUnchanged(result["clipboardText"])
+		finally:
+			clipboardSnapshot.release()
+		self._captureFinished(result["text"], onCaptured)
+
+	def _vsCodeBridgeCaptureFailed(self, error, clipboardSnapshot):
+		try:
+			if error.copied:
+				clipboardSnapshot.restoreIfUnchanged(
+					error.clipboardText,
+					error.clipboardHash,
+				)
+		finally:
+			clipboardSnapshot.release()
+		self._capturing = False
+		messages = {
+			"bridgeUnavailable": _(
+				"The AccessibleTerminalViewer Bridge extension for Visual Studio Code is not installed or running.",
+			),
+			"invalidBridgeMetadata": _(
+				"The AccessibleTerminalViewer Bridge extension has invalid connection information. Restart Visual Studio Code.",
+			),
+			"noActiveTerminal": _("No active Visual Studio Code terminal is available."),
+			"windowNotFocused": _(
+				"The Visual Studio Code window containing the terminal is not focused.",
+			),
+			"activeTerminalChanged": _(
+				"The active Visual Studio Code terminal changed during capture. Try again.",
+			),
+			"snapshotTooLarge": _("The Visual Studio Code terminal content is too large to capture safely."),
+			"copyFailed": _("Visual Studio Code could not copy the active terminal content."),
+		}
+		ui.message(messages.get(error.code, _("The Visual Studio Code terminal could not be captured.")))
 
 	def _captureWorker(self, provider, onCaptured):
 		try:

@@ -17,6 +17,12 @@ jobs:
         with:
           python-version: "3.11"
 
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: vscode-extension/package-lock.json
+
       - name: Run tests
         run: python -m unittest discover -s tests -v
 
@@ -31,11 +37,13 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: AccessibleTerminalViewer
-          path: dist/*.nvda-addon
+          path: |
+            dist/*.nvda-addon
+            dist/*.vsix
 
       - name: Publish GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$env:GITHUB_REF_NAME" dist/*.nvda-addon --verify-tag --generate-notes
+        run: gh release create "$env:GITHUB_REF_NAME" dist/*.nvda-addon dist/*.vsix --verify-tag --generate-notes

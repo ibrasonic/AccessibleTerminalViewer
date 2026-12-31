@@ -107,15 +107,13 @@ class ResponsivenessTests(unittest.TestCase):
 		self.assertIn("minttyLogPath.stat().st_size", source)
 		self.assertIn("self._rememberMinttyLogSession(", source)
 
-	def test_vscode_terminal_capture_avoids_blocking_full_text_interfaces(self):
+	def test_vscode_terminal_capture_uses_local_companion_bridge(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
 		self.assertIn('"xterm-accessibility-tree"', source)
-		self.assertIn('fromName("control+home").send()', source)
-		self.assertIn('fromName("shift+pageDown").send()', source)
-		self.assertIn('fromName("control+end").send()', source)
-		self.assertIn("def _appendViewportLines(", source)
-		self.assertNotIn("AccessibleTerminalViewerVSCodeCapture", source)
-		self.assertNotIn("def _captureVsCodeAccessibleViewWorker", source)
+		self.assertIn("requestVsCodeSnapshot()", source)
+		self.assertIn("ClipboardSnapshot.capture()", source)
+		self.assertIn("AccessibleTerminalViewerVSCodeBridge", source)
+		self.assertNotIn("def _captureVsCodeViewport", source)
 		self.assertNotIn('fromName("alt+f2").send()', source)
 		self.assertNotIn("UIAHandler", source)
 		self.assertNotIn("IAccessibleTextObject", source)

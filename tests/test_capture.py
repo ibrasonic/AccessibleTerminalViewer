@@ -22,7 +22,6 @@ def loadGetText():
 		"_isVsCodeTerminalObject",
 		"_iterDescendants",
 		"_getText",
-		"_appendViewportLines",
 	}
 	functions = [
 		node
@@ -158,25 +157,6 @@ class CaptureTests(unittest.TestCase):
 		self.assertEqual(
 			loadGetText()["_getText"](provider),
 			"PS C:\\> nmap scanme.nmap.org\nPORT  STATE  SERVICE",
-		)
-
-	def test_merges_overlapping_vscode_terminal_viewports(self):
-		appendViewportLines = loadGetText()["_appendViewportLines"]
-
-		self.assertEqual(
-			appendViewportLines(
-				["one", "two", "three"],
-				["three", "four", "five"],
-			),
-			["one", "two", "three", "four", "five"],
-		)
-
-	def test_preserves_nonoverlapping_vscode_terminal_viewports(self):
-		appendViewportLines = loadGetText()["_appendViewportLines"]
-
-		self.assertEqual(
-			appendViewportLines(["one", "two"], ["three", "four"]),
-			["one", "two", "three", "four"],
 		)
 
 	def test_terminal_context_accepts_different_children_of_same_window(self):
