@@ -3,6 +3,11 @@
 AccessibleTerminalViewer is an NVDA add-on by Ibrahim Badawy for Command Prompt,
 Windows PowerShell, PowerShell, Windows Terminal, and Git Bash.
 
+It turns terminal sessions into accessible, web-like structured documents with
+quick navigation, direct search, continuous monitoring, retained fast output,
+and optional AI assistance with safely reviewed command suggestions. NVDA lists
+the add-on as **AccessibleTerminalViewer** in the Installed Add-ons view.
+
 It presents terminal output as a structured browse-mode document:
 
 - Command lines become headings.

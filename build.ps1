@@ -3,8 +3,8 @@ $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $staging = Join-Path $projectRoot "build\AccessibleTerminalViewer"
 $dist = Join-Path $projectRoot "dist"
-$archive = Join-Path $dist "AccessibleTerminalViewer-1.0.1.zip"
-$package = Join-Path $dist "AccessibleTerminalViewer-1.0.1.nvda-addon"
+$archive = Join-Path $dist "AccessibleTerminalViewer-1.0.2.zip"
+$package = Join-Path $dist "AccessibleTerminalViewer-1.0.2.nvda-addon"
 
 if (Test-Path -LiteralPath $staging) {
 	Remove-Item -LiteralPath $staging -Recurse -Force

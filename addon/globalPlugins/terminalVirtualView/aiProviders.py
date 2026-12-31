@@ -207,7 +207,7 @@ def _postJson(url, payload, headers):
 		data=json.dumps(payload).encode("utf-8"),
 		headers={
 			"Content-Type": "application/json",
-			"User-Agent": "NVDA-AccessibleTerminalViewer/1.0.1",
+			"User-Agent": "NVDA-AccessibleTerminalViewer/1.0.2",
 			**headers,
 		},
 		method="POST",
