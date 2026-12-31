@@ -16,6 +16,7 @@ import controlTypes
 import core
 import globalPluginHandler
 import globalVars
+import keyboardHandler
 from logHandler import log
 import scriptHandler
 import textInfos
@@ -56,6 +57,11 @@ _TERMINAL_APP_NAMES = {
 	"pwsh",
 	"windowsterminal",
 }
+_VSCODE_APP_NAMES = {
+	"code",
+	"code - insiders",
+	"vscodium",
+}
 _TERMINAL_WINDOW_CLASSES = {
 	"consolewindowclass",
 	"mintty",
@@ -74,6 +80,8 @@ _DOUBLE_PRESS_GRACE_MS = 75
 _MONITOR_FALLBACK_INTERVAL_MS = 5000
 _MONITOR_EVENT_INTERVAL_MS = 25
 _MINTTY_LOG_INTERVAL_MS = 50
+_VSCODE_ACCESSIBLE_VIEW_RETRY_MS = 100
+_VSCODE_ACCESSIBLE_VIEW_MAX_RETRIES = 20
 _WM_SYSCOMMAND = 0x0112
 _MINTTY_TOGGLE_LOGGING_COMMAND = 0x01F0
 _RESULT_TARGET_NAME_PREFIX = "AccessibleTerminalViewer result "
@@ -88,9 +96,65 @@ def _objectIdentity(obj):
 	return appName, windowClassName
 
 
+def _ia2ClassNames(obj):
+	try:
+		attributes = obj.IA2Attributes
+	except (AttributeError, LookupError, RuntimeError, comtypes.COMError):
+		return set()
+	className = attributes.get("class", "") if attributes else ""
+	return set(className.split())
+
+
+def _isVsCodeObject(obj):
+	appName, _windowClassName = _objectIdentity(obj)
+	return appName in _VSCODE_APP_NAMES
+
+
+def _isVsCodeTerminalObject(obj):
+	current = obj
+	for _index in range(8):
+		if current is None:
+			break
+		classes = _ia2ClassNames(current)
+		if (
+			"xterm-helper-textarea" in classes
+			or "xterm-accessibility" in classes
+			or "xterm-accessibility-tree" in classes
+		):
+			return _isVsCodeObject(current) or _isVsCodeObject(obj)
+		current = getattr(current, "parent", None)
+	if not _isVsCodeObject(obj):
+		return False
+	name = getattr(obj, "name", "") or ""
+	return (
+		getattr(obj, "role", None) == controlTypes.Role.EDITABLETEXT
+		and name.lower().startswith("terminal ")
+	)
+
+
+def _isVsCodeAccessibleViewObject(obj):
+	if not _isVsCodeObject(obj):
+		return False
+	current = obj
+	for _index in range(8):
+		if current is None:
+			break
+		if "accessible-view" in _ia2ClassNames(current):
+			return True
+		name = (getattr(current, "name", "") or "").lower()
+		if name == "accessible view" or name.startswith("accessible view,"):
+			return True
+		current = getattr(current, "parent", None)
+	return False
+
+
 def _isTerminalObject(obj):
 	appName, windowClassName = _objectIdentity(obj)
-	return appName in _TERMINAL_APP_NAMES or windowClassName in _TERMINAL_WINDOW_CLASSES
+	return (
+		appName in _TERMINAL_APP_NAMES
+		or windowClassName in _TERMINAL_WINDOW_CLASSES
+		or _isVsCodeTerminalObject(obj)
+	)
 
 
 def _topLevelWindowHandle(obj):
@@ -103,6 +167,12 @@ def _topLevelWindowHandle(obj):
 def _sameTerminalContext(provider, obj):
 	if obj is provider:
 		return True
+	if _isVsCodeTerminalObject(provider):
+		if not _isVsCodeTerminalObject(obj):
+			return False
+		providerRoot = _topLevelWindowHandle(provider)
+		objectRoot = _topLevelWindowHandle(obj)
+		return bool(providerRoot and providerRoot == objectRoot)
 	providerHandle = getattr(provider, "windowHandle", None)
 	objectHandle = getattr(obj, "windowHandle", None)
 	if providerHandle and providerHandle == objectHandle:
@@ -153,6 +223,14 @@ def _iterDescendants(root):
 
 
 def _getText(obj):
+	if _isVsCodeTerminalObject(obj):
+		rows = [
+			(getattr(descendant, "name", "") or "").rstrip()
+			for descendant in _iterDescendants(obj)
+			if getattr(descendant, "role", None) == controlTypes.Role.ROW
+		]
+		if any(rows):
+			return "\n".join(rows).rstrip()
 	try:
 		try:
 			info = obj.makeTextInfo(textInfos.POSITION_ALL)
@@ -181,6 +259,20 @@ def _findTerminalProvider():
 
 	seen = set()
 	candidates = []
+	if any(_isVsCodeTerminalObject(obj) for obj in context):
+		for root in [*reversed(ancestors), foreground]:
+			for obj in _iterDescendants(root):
+				if (
+					"xterm-accessibility-tree" in _ia2ClassNames(obj)
+					and id(obj) not in seen
+				):
+					seen.add(id(obj))
+					candidates.append(obj)
+					break
+			if candidates:
+				break
+		if not candidates:
+			candidates.append(focus)
 	for obj in context:
 		_, windowClassName = _objectIdentity(obj)
 		if windowClassName in _TERMINAL_TEXT_WINDOW_CLASSES and id(obj) not in seen:
@@ -291,6 +383,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._viewerTimer = None
 		self._monitorTimer = None
 		self._monitorEventTimer = None
+		self._vsCodeCaptureTimer = None
 		self._monitor = None
 		self._monitorDialog = None
 		self._minttyLogSessions = {}
@@ -315,6 +408,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._stopTimer("_viewerTimer")
 		self._stopTimer("_monitorTimer")
 		self._stopTimer("_monitorEventTimer")
+		self._stopTimer("_vsCodeCaptureTimer")
 		self._stopMonitoring(showResults=False)
 		try:
 			cleanupMinttyLogs()
@@ -367,7 +461,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		provider, title = _findTerminalProvider()
 		if provider is None:
 			ui.message(
-				_("AccessibleTerminalViewer is available only in Command Prompt, PowerShell, Windows Terminal, and Git Bash."),
+				_("AccessibleTerminalViewer is available only in Command Prompt, PowerShell, Windows Terminal, Git Bash, and the VS Code integrated terminal."),
 			)
 			return
 		self._captureAndOpen(provider, title)
@@ -388,6 +482,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return False
 		self._capturing = True
 		self._soundPlayer.play("AnalyzingSound.mp3")
+		if _isVsCodeTerminalObject(provider):
+			return self._startVsCodeAccessibleViewCapture(provider, onCaptured)
 		threading.Thread(
 			target=self._captureWorker,
 			args=(provider, onCaptured),
@@ -395,6 +491,78 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			daemon=True,
 		).start()
 		return True
+
+	def _startVsCodeAccessibleViewCapture(self, provider, onCaptured):
+		try:
+			keyboardHandler.KeyboardInputGesture.fromName("alt+f2").send()
+		except Exception:
+			log.error("Unable to open the VS Code terminal accessible buffer", exc_info=True)
+			self._capturing = False
+			ui.message(_("The VS Code terminal buffer could not be opened."))
+			return False
+		self._vsCodeCaptureTimer = core.callLater(
+			_VSCODE_ACCESSIBLE_VIEW_RETRY_MS,
+			self._findVsCodeAccessibleView,
+			provider,
+			onCaptured,
+			0,
+		)
+		return True
+
+	def _findVsCodeAccessibleView(self, provider, onCaptured, retryCount):
+		self._vsCodeCaptureTimer = None
+		focus = api.getFocusObject()
+		ancestors = list(api.getFocusAncestors())
+		accessibleView = next(
+			(
+				obj
+				for obj in [focus, *reversed(ancestors)]
+				if _isVsCodeAccessibleViewObject(obj)
+			),
+			None,
+		)
+		if accessibleView is None:
+			if retryCount < _VSCODE_ACCESSIBLE_VIEW_MAX_RETRIES:
+				self._vsCodeCaptureTimer = core.callLater(
+					_VSCODE_ACCESSIBLE_VIEW_RETRY_MS,
+					self._findVsCodeAccessibleView,
+					provider,
+					onCaptured,
+					retryCount + 1,
+				)
+				return
+			self._capturing = False
+			try:
+				keyboardHandler.KeyboardInputGesture.fromName("escape").send()
+			except Exception:
+				log.error("Unable to dismiss the unavailable VS Code terminal buffer", exc_info=True)
+			ui.message(_("The VS Code terminal buffer did not become available."))
+			return
+		threading.Thread(
+			target=self._captureVsCodeAccessibleViewWorker,
+			args=(accessibleView, onCaptured),
+			name="AccessibleTerminalViewerVSCodeCapture",
+			daemon=True,
+		).start()
+
+	def _captureVsCodeAccessibleViewWorker(self, accessibleView, onCaptured):
+		try:
+			comtypes.CoInitialize()
+			try:
+				text = _getText(accessibleView)
+			finally:
+				comtypes.CoUninitialize()
+		except Exception:
+			log.error("Unable to capture the VS Code terminal buffer", exc_info=True)
+			text = ""
+		wx.CallAfter(self._captureVsCodeAccessibleViewFinished, text, onCaptured)
+
+	def _captureVsCodeAccessibleViewFinished(self, text, onCaptured):
+		try:
+			keyboardHandler.KeyboardInputGesture.fromName("escape").send()
+		except Exception:
+			log.error("Unable to close the VS Code terminal accessible buffer", exc_info=True)
+		self._captureFinished(text, onCaptured)
 
 	def _captureWorker(self, provider, onCaptured):
 		try:
@@ -460,7 +628,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		provider, title = _findTerminalProvider()
 		if provider is None:
 			ui.message(
-				_("Start monitoring from Command Prompt, PowerShell, Windows Terminal, or Git Bash."),
+				_("Start monitoring from Command Prompt, PowerShell, Windows Terminal, Git Bash, or the VS Code integrated terminal."),
 			)
 			return
 		self._monitorDialog = showMonitorDialog(
@@ -979,6 +1147,24 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return
 		if _sameTerminalContext(monitor["provider"], obj):
 			self._scheduleMonitorEventCheck()
+
+	def event_liveRegionChange(self, obj, nextHandler):
+		nextHandler()
+		monitor = self._monitor
+		if (
+			not monitor
+			or monitor["usesMinttyLog"]
+			or not _isVsCodeTerminalObject(monitor["provider"])
+			or not _sameTerminalContext(monitor["provider"], obj)
+		):
+			return
+		output = (getattr(obj, "name", "") or "").strip()
+		if not output:
+			return
+		if not monitor["usesLiveOutput"]:
+			log.info("Monitoring live VS Code integrated terminal output")
+			monitor["usesLiveOutput"] = True
+		self._handleLiveOutput(monitor, f"{output}\n")
 
 	def event_UIA_notification(
 		self,

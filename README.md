@@ -1,7 +1,8 @@
 # AccessibleTerminalViewer
 
 AccessibleTerminalViewer is an NVDA add-on by Ibrahim Badawy for Command Prompt,
-Windows PowerShell, PowerShell, Windows Terminal, and Git Bash.
+Windows PowerShell, PowerShell, Windows Terminal, Git Bash, and the Visual
+Studio Code integrated terminal.
 
 It presents terminal output as a structured browse-mode document:
 
@@ -30,6 +31,11 @@ The installer removes the obsolete `terminalVirtualView` add-on after restart.
 ## Open the terminal viewer
 
 Focus a supported terminal and press **NVDA+Shift+V once**.
+
+In VS Code, keep focus in the integrated terminal and use the same shortcut.
+The add-on retrieves VS Code's complete accessible terminal buffer and opens it
+in the structured viewer, so you do not need to open VS Code's Accessible View
+manually.
 
 - **H** or **Shift+H:** move between command headings.
 - **T** or **Shift+T:** move between tables.
