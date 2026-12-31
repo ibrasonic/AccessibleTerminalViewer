@@ -116,6 +116,9 @@ class ResponsivenessTests(unittest.TestCase):
 		self.assertNotIn("def _captureVsCodeAccessibleViewWorker", source)
 		self.assertIn("def event_gainFocus(", source)
 		self.assertIn("self._captureVsCodeAccessibleView(obj, onCaptured)", source)
+		self.assertIn("UIAHandler.handler.MTAThreadQueue.put_nowait(", source)
+		self.assertIn("UIA_ValueValuePropertyId", source)
+		self.assertNotIn("IAccessibleTextObject", source)
 		self.assertIn("def event_liveRegionChange(", source)
 		self.assertIn("Monitoring live VS Code integrated terminal output", source)
 

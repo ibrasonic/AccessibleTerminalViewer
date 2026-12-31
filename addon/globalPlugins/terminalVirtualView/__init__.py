@@ -20,6 +20,7 @@ from logHandler import log
 import scriptHandler
 import textInfos
 import ui
+import UIAHandler
 import watchdog
 import winUser
 import wx
@@ -245,17 +246,6 @@ def _getText(obj):
 		log.error("Failed to retrieve text from a terminal object", exc_info=True)
 		return ""
 	return (text or "").replace("\0", " ").rstrip()
-
-
-def _getVsCodeAccessibleViewText(obj):
-	try:
-		textObject = obj.IAccessibleTextObject
-		text = textObject.text(0, textObject.nCharacters)
-	except (AttributeError, LookupError, RuntimeError, comtypes.COMError):
-		text = None
-	if text:
-		return text.replace("\0", " ").rstrip()
-	return _getText(obj)
 
 
 def _findTerminalProvider():
@@ -557,11 +547,27 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def _captureVsCodeAccessibleView(self, accessibleView, onCaptured):
 		self._stopTimer("_vsCodeCaptureTimer")
 		self._vsCodeCaptureRequest = None
+		UIAHandler.handler.MTAThreadQueue.put_nowait(
+			lambda: self._captureVsCodeUIAValue(onCaptured),
+		)
+
+	def _captureVsCodeUIAValue(self, onCaptured):
 		try:
-			text = _getVsCodeAccessibleViewText(accessibleView)
+			element = UIAHandler.handler.clientObject.GetFocusedElement()
+			text = element.getCurrentPropertyValue(
+				UIAHandler.UIA.UIA_ValueValuePropertyId,
+			)
+			if not isinstance(text, str):
+				text = ""
 		except Exception:
-			log.error("Unable to capture the VS Code terminal buffer", exc_info=True)
+			log.error(
+				"Unable to capture the VS Code terminal buffer through UI Automation",
+				exc_info=True,
+			)
 			text = ""
+		wx.CallAfter(self._captureVsCodeUIAValueFinished, text, onCaptured)
+
+	def _captureVsCodeUIAValueFinished(self, text, onCaptured):
 		try:
 			keyboardHandler.KeyboardInputGesture.fromName("escape").send()
 		except Exception:

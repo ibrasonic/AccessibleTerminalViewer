@@ -23,7 +23,6 @@ def loadGetText():
 		"_isVsCodeTerminalObject",
 		"_iterDescendants",
 		"_getText",
-		"_getVsCodeAccessibleViewText",
 	}
 	functions = [
 		node
@@ -160,26 +159,6 @@ class CaptureTests(unittest.TestCase):
 		self.assertEqual(
 			loadGetText()(provider),
 			"PS C:\\> nmap scanme.nmap.org\nPORT  STATE  SERVICE",
-		)
-
-	def test_reads_vscode_accessible_view_through_raw_ia2_text(self):
-		textObject = SimpleNamespace(
-			nCharacters=22,
-			text=lambda start, end: (
-				"first line\nsecond line"
-				if (start, end) == (0, 22)
-				else self.fail("Unexpected IA2 text range")
-			),
-		)
-		provider = SimpleNamespace(
-			IAccessibleTextObject=textObject,
-			makeTextInfo=lambda _position: self.fail("Text range should not be created"),
-		)
-
-		namespace = loadGetText()
-		self.assertEqual(
-			namespace.__globals__["_getVsCodeAccessibleViewText"](provider),
-			"first line\nsecond line",
 		)
 
 	def test_terminal_context_accepts_different_children_of_same_window(self):
