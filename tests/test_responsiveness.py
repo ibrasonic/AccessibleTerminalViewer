@@ -25,13 +25,10 @@ class ResponsivenessTests(unittest.TestCase):
 		self.assertNotIn("ShowModal(", source)
 		self.assertIn("dialog.Show()", source)
 
-	def test_viewer_and_monitoring_have_immediate_separate_gestures(self):
+	def test_double_press_delay_uses_nvda_configuration(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
-		self.assertIn('gesture="kb:nvda+shift+v"', source)
-		self.assertIn('gesture="kb:nvda+shift+m"', source)
-		self.assertNotIn("getLastScriptRepeatCount", source)
-		self.assertNotIn("_viewerTimer", source)
-		self.assertNotIn("_DOUBLE_PRESS_GRACE_MS", source)
+		self.assertIn('config.conf["keyboard"]["multiPressTimeout"]', source)
+		self.assertIn("_DOUBLE_PRESS_GRACE_MS", source)
 
 	def test_monitoring_uses_coalesced_background_snapshots(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
@@ -78,7 +75,7 @@ class ResponsivenessTests(unittest.TestCase):
 	def test_git_bash_mintty_provider_is_supported(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
 		self.assertGreaterEqual(source.count('"mintty",'), 3)
-		self.assertIn("Windows Terminal, Git Bash, and the VS Code integrated terminal.", source)
+		self.assertIn("Windows Terminal, and Git Bash.", source)
 		self.assertIn("class MinttyLiveOutput:", source)
 		self.assertIn("def _reportNewLines(self, lines):", source)
 		self.assertIn("plugin._handleLiveOutputLines(self, lines)", source)
@@ -106,19 +103,6 @@ class ResponsivenessTests(unittest.TestCase):
 		self.assertIn("self._minttyLogSessions", source)
 		self.assertIn("minttyLogPath.stat().st_size", source)
 		self.assertIn("self._rememberMinttyLogSession(", source)
-
-	def test_vscode_terminal_capture_uses_local_companion_bridge(self):
-		source = PLUGIN_PATH.read_text(encoding="utf-8")
-		self.assertIn('"xterm-accessibility-tree"', source)
-		self.assertIn("requestVsCodeSnapshot()", source)
-		self.assertIn("ClipboardSnapshot.capture()", source)
-		self.assertIn("AccessibleTerminalViewerVSCodeBridge", source)
-		self.assertNotIn("def _captureVsCodeViewport", source)
-		self.assertNotIn('fromName("alt+f2").send()', source)
-		self.assertNotIn("UIAHandler", source)
-		self.assertNotIn("IAccessibleTextObject", source)
-		self.assertIn("def event_liveRegionChange(", source)
-		self.assertIn("Monitoring live VS Code integrated terminal output", source)
 
 
 if __name__ == "__main__":

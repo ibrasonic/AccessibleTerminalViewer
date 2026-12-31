@@ -1,8 +1,7 @@
 # AccessibleTerminalViewer
 
 AccessibleTerminalViewer is an NVDA add-on by Ibrahim Badawy for Command Prompt,
-Windows PowerShell, PowerShell, Windows Terminal, Git Bash, and the Visual
-Studio Code integrated terminal.
+Windows PowerShell, PowerShell, Windows Terminal, and Git Bash.
 
 It presents terminal output as a structured browse-mode document:
 
@@ -21,27 +20,16 @@ Requires NVDA 2024.1 or later. Last tested with NVDA 2026.3.1.
 
 ## Installation
 
-1. Download both packages from
+1. Download the package from
    [GitHub Releases](https://github.com/ibrasonic/AccessibleTerminalViewer/releases/latest).
-2. Open `AccessibleTerminalViewer-1.0.1.nvda-addon`, confirm installation, and
-   restart NVDA.
-3. For VS Code terminal support, install
-   `AccessibleTerminalViewer-VSCode-1.0.1.vsix` from VS Code's
-   **Extensions: Install from VSIX...** command, then restart VS Code.
+2. Open it and confirm installation in NVDA.
+3. Restart NVDA.
 
 The installer removes the obsolete `terminalVirtualView` add-on after restart.
 
 ## Open the terminal viewer
 
-Focus a supported terminal and press **NVDA+Shift+V**. The viewer opens
-immediately without waiting for a second key press.
-
-In VS Code, keep focus in the integrated terminal and use the same shortcut.
-The local companion extension uses VS Code's own terminal selection commands to
-capture the complete retained scrollback. The NVDA add-on preserves and restores
-the full Windows clipboard through OLE, receives the snapshot through an
-authenticated loopback connection, and opens it in the structured viewer. It
-does not open VS Code's Accessible View or scrape Chromium accessibility text.
+Focus a supported terminal and press **NVDA+Shift+V once**.
 
 - **H** or **Shift+H:** move between command headings.
 - **T** or **Shift+T:** move between tables.
@@ -55,14 +43,14 @@ The viewer is a snapshot. Open it again after terminal output changes.
 
 ## Monitor terminal output
 
-Press **NVDA+Shift+M** in the terminal you want to monitor.
+Press **NVDA+Shift+V twice quickly** in the terminal you want to monitor.
 
 1. Enter text to detect. Matching is case-insensitive.
 2. Choose whether to stop after the first result or continue collecting results.
 3. Optionally show results automatically on the first detection.
 
 Only new text appearing after monitoring starts is detected. For continuous
-monitoring, press **NVDA+Shift+M** again to stop.
+monitoring, double-press **NVDA+Shift+V** again to stop.
 In Windows Terminal, live output is retained while monitoring so fast output
 can still be detected after it leaves the terminal's scrollback.
 For native Git Bash, the add-on securely enables mintty's built-in logging only
@@ -97,11 +85,8 @@ NVDA's Input Gestures dialog under Text Review.
 
 ## Important notes
 
-- Terminal content stays on your computer. External network access is used only
-  for GitHub update checks and downloads.
-- The VS Code bridge listens only on the local IPv4 loopback interface. Each
-  VS Code window uses a random authentication token stored under the current
-  Windows user's local application-data directory.
+- Terminal content stays on your computer. Network access is used only for
+  GitHub update checks and downloads.
 - The add-on works only with text exposed by the terminal accessibility API.
 - Snapshot viewing cannot recover text already removed from terminal scrollback.
 - Native Git Bash can retain complete new output only while monitoring is active.
@@ -116,9 +101,6 @@ Build:
 ```powershell
 .\build.ps1
 ```
-
-The build creates both the NVDA add-on and the companion VS Code VSIX under
-`dist`. Node.js is required to package the VS Code extension.
 
 Test:
 

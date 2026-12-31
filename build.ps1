@@ -5,8 +5,6 @@ $staging = Join-Path $projectRoot "build\AccessibleTerminalViewer"
 $dist = Join-Path $projectRoot "dist"
 $archive = Join-Path $dist "AccessibleTerminalViewer-1.0.1.zip"
 $package = Join-Path $dist "AccessibleTerminalViewer-1.0.1.nvda-addon"
-$vscodeExtensionRoot = Join-Path $projectRoot "vscode-extension"
-$vscodePackage = Join-Path $dist "AccessibleTerminalViewer-VSCode-1.0.1.vsix"
 
 if (Test-Path -LiteralPath $staging) {
 	Remove-Item -LiteralPath $staging -Recurse -Force
@@ -70,17 +68,4 @@ for ($attempt = 1; $attempt -le 3; $attempt++) {
 		Start-Sleep -Milliseconds 250
 	}
 }
-
-Push-Location $vscodeExtensionRoot
-try {
-	npm ci
-	npm run check
-	npm test
-	npm run package -- --out $vscodePackage
-}
-finally {
-	Pop-Location
-}
-
 Write-Output "Created $package"
-Write-Output "Created $vscodePackage"

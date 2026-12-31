@@ -15,28 +15,13 @@ PLUGIN_PATH = (
 
 def loadGetText():
 	tree = ast.parse(PLUGIN_PATH.read_text(encoding="utf-8"))
-	names = {
-		"_objectIdentity",
-		"_ia2ClassNames",
-		"_isVsCodeObject",
-		"_isVsCodeTerminalObject",
-		"_iterDescendants",
-		"_getText",
-	}
-	functions = [
+	function = next(
 		node
 		for node in tree.body
-		if isinstance(node, ast.FunctionDef) and node.name in names
-	]
-	module = ast.Module(body=functions, type_ignores=[])
+		if isinstance(node, ast.FunctionDef) and node.name == "_getText"
+	)
+	module = ast.Module(body=[function], type_ignores=[])
 	namespace = {
-		"deque": __import__("collections").deque,
-		"comtypes": SimpleNamespace(COMError=RuntimeError),
-		"controlTypes": SimpleNamespace(
-			Role=SimpleNamespace(EDITABLETEXT="editable", ROW="row"),
-		),
-		"_MAX_OBJECTS_TO_SEARCH": 100,
-		"_VSCODE_APP_NAMES": {"code"},
 		"textInfos": SimpleNamespace(
 			POSITION_ALL="all",
 			POSITION_FIRST="first",
@@ -48,16 +33,13 @@ def loadGetText():
 		),
 	}
 	exec(compile(module, str(PLUGIN_PATH), "exec"), namespace)
-	return namespace
+	return namespace["_getText"]
 
 
 def loadTerminalContextFunctions():
 	tree = ast.parse(PLUGIN_PATH.read_text(encoding="utf-8"))
 	names = {
 		"_objectIdentity",
-		"_ia2ClassNames",
-		"_isVsCodeObject",
-		"_isVsCodeTerminalObject",
 		"_isTerminalObject",
 		"_topLevelWindowHandle",
 		"_sameTerminalContext",
@@ -71,11 +53,7 @@ def loadTerminalContextFunctions():
 	namespace = {
 		"_TERMINAL_APP_NAMES": {"mintty", "windowsterminal"},
 		"_TERMINAL_WINDOW_CLASSES": {"mintty", "termcontrol"},
-		"_VSCODE_APP_NAMES": {"code"},
 		"comtypes": SimpleNamespace(COMError=RuntimeError),
-		"controlTypes": SimpleNamespace(
-			Role=SimpleNamespace(EDITABLETEXT="editable"),
-		),
 		"winUser": SimpleNamespace(
 			GA_ROOT=2,
 			getAncestor=lambda handle, flag: handle // 100,
@@ -109,7 +87,7 @@ class CaptureTests(unittest.TestCase):
 		)
 
 		self.assertEqual(
-			loadGetText()["_getText"](provider),
+			loadGetText()(provider),
 			"beginning\n...\nvisible end",
 		)
 		self.assertEqual(positions, ["all"])
@@ -128,36 +106,8 @@ class CaptureTests(unittest.TestCase):
 
 		provider = SimpleNamespace(makeTextInfo=makeTextInfo)
 
-		self.assertEqual(loadGetText()["_getText"](provider), "fallback buffer")
+		self.assertEqual(loadGetText()(provider), "fallback buffer")
 		self.assertEqual(expandedUnits, ["story"])
-
-	def test_reads_vscode_terminal_accessibility_rows(self):
-		rowOne = SimpleNamespace(
-			name="PS C:\\> nmap scanme.nmap.org",
-			role="row",
-			simpleFirstChild=None,
-			simpleNext=None,
-		)
-		rowTwo = SimpleNamespace(
-			name="PORT  STATE  SERVICE",
-			role="row",
-			simpleFirstChild=None,
-			simpleNext=None,
-		)
-		rowOne.simpleNext = rowTwo
-		provider = SimpleNamespace(
-			IA2Attributes={"class": "xterm-accessibility-tree"},
-			appModule=SimpleNamespace(appName="code"),
-			role="table",
-			parent=None,
-			simpleFirstChild=rowOne,
-			simpleNext=None,
-		)
-
-		self.assertEqual(
-			loadGetText()["_getText"](provider),
-			"PS C:\\> nmap scanme.nmap.org\nPORT  STATE  SERVICE",
-		)
 
 	def test_terminal_context_accepts_different_children_of_same_window(self):
 		functions = loadTerminalContextFunctions()
@@ -218,50 +168,6 @@ class CaptureTests(unittest.TestCase):
 		self.assertTrue(
 			functions["_sameTerminalContext"](provider, refreshedProvider),
 		)
-
-	def test_terminal_context_accepts_vscode_xterm_objects_only(self):
-		functions = loadTerminalContextFunctions()
-		appModule = SimpleNamespace(appName="code")
-		root = SimpleNamespace(
-			windowHandle=1001,
-			appModule=appModule,
-			processID=300,
-			windowClassName="chrome_widgetwin_1",
-			IA2Attributes={"class": "xterm-accessibility"},
-			parent=None,
-			role="group",
-		)
-		provider = SimpleNamespace(
-			windowHandle=1002,
-			appModule=appModule,
-			processID=300,
-			windowClassName="chrome_renderwidgethosthwnd",
-			IA2Attributes={"class": "xterm-accessibility-tree"},
-			parent=root,
-			role="table",
-		)
-		row = SimpleNamespace(
-			windowHandle=1003,
-			appModule=appModule,
-			processID=300,
-			windowClassName="chrome_renderwidgethosthwnd",
-			IA2Attributes={},
-			parent=provider,
-			role="row",
-		)
-		editor = SimpleNamespace(
-			windowHandle=1004,
-			appModule=appModule,
-			processID=300,
-			windowClassName="chrome_renderwidgethosthwnd",
-			IA2Attributes={"class": "monaco-editor"},
-			parent=None,
-			role="editable",
-			name="Editor",
-		)
-
-		self.assertTrue(functions["_sameTerminalContext"](provider, row))
-		self.assertFalse(functions["_sameTerminalContext"](provider, editor))
 
 	def test_mintty_live_lines_reach_native_nvda_and_monitor(self):
 		nativeLines = []

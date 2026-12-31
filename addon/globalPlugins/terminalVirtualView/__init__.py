@@ -11,6 +11,7 @@ import weakref
 import addonHandler
 import api
 import comtypes
+import config
 import controlTypes
 import core
 import globalPluginHandler
@@ -37,11 +38,6 @@ from .minttyLogging import (
 from .semantic import buildDocument, buildResultsDocument
 from .sounds import SoundPlayer
 from .updater import UpdateManager
-from .vscodeBridge import (
-	BridgeError as VsCodeBridgeError,
-	ClipboardSnapshot,
-	requestSnapshot as requestVsCodeSnapshot,
-)
 
 addonHandler.initTranslation()
 
@@ -60,11 +56,6 @@ _TERMINAL_APP_NAMES = {
 	"pwsh",
 	"windowsterminal",
 }
-_VSCODE_APP_NAMES = {
-	"code",
-	"code - insiders",
-	"vscodium",
-}
 _TERMINAL_WINDOW_CLASSES = {
 	"consolewindowclass",
 	"mintty",
@@ -79,6 +70,7 @@ _TERMINAL_TEXT_WINDOW_CLASSES = {
 }
 _ADDON_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 _SOUND_DIRECTORY = os.path.join(_ADDON_ROOT, "sounds")
+_DOUBLE_PRESS_GRACE_MS = 75
 _MONITOR_FALLBACK_INTERVAL_MS = 5000
 _MONITOR_EVENT_INTERVAL_MS = 25
 _MINTTY_LOG_INTERVAL_MS = 50
@@ -96,49 +88,9 @@ def _objectIdentity(obj):
 	return appName, windowClassName
 
 
-def _ia2ClassNames(obj):
-	try:
-		attributes = obj.IA2Attributes
-	except (AttributeError, LookupError, RuntimeError, comtypes.COMError):
-		return set()
-	className = attributes.get("class", "") if attributes else ""
-	return set(className.split())
-
-
-def _isVsCodeObject(obj):
-	appName, _windowClassName = _objectIdentity(obj)
-	return appName in _VSCODE_APP_NAMES
-
-
-def _isVsCodeTerminalObject(obj):
-	current = obj
-	for _index in range(8):
-		if current is None:
-			break
-		classes = _ia2ClassNames(current)
-		if (
-			"xterm-helper-textarea" in classes
-			or "xterm-accessibility" in classes
-			or "xterm-accessibility-tree" in classes
-		):
-			return _isVsCodeObject(current) or _isVsCodeObject(obj)
-		current = getattr(current, "parent", None)
-	if not _isVsCodeObject(obj):
-		return False
-	name = getattr(obj, "name", "") or ""
-	return (
-		getattr(obj, "role", None) == controlTypes.Role.EDITABLETEXT
-		and name.lower().startswith("terminal ")
-	)
-
-
 def _isTerminalObject(obj):
 	appName, windowClassName = _objectIdentity(obj)
-	return (
-		appName in _TERMINAL_APP_NAMES
-		or windowClassName in _TERMINAL_WINDOW_CLASSES
-		or _isVsCodeTerminalObject(obj)
-	)
+	return appName in _TERMINAL_APP_NAMES or windowClassName in _TERMINAL_WINDOW_CLASSES
 
 
 def _topLevelWindowHandle(obj):
@@ -151,12 +103,6 @@ def _topLevelWindowHandle(obj):
 def _sameTerminalContext(provider, obj):
 	if obj is provider:
 		return True
-	if _isVsCodeTerminalObject(provider):
-		if not _isVsCodeTerminalObject(obj):
-			return False
-		providerRoot = _topLevelWindowHandle(provider)
-		objectRoot = _topLevelWindowHandle(obj)
-		return bool(providerRoot and providerRoot == objectRoot)
 	providerHandle = getattr(provider, "windowHandle", None)
 	objectHandle = getattr(obj, "windowHandle", None)
 	if providerHandle and providerHandle == objectHandle:
@@ -207,14 +153,6 @@ def _iterDescendants(root):
 
 
 def _getText(obj):
-	if _isVsCodeTerminalObject(obj):
-		rows = [
-			(getattr(descendant, "name", "") or "").rstrip()
-			for descendant in _iterDescendants(obj)
-			if getattr(descendant, "role", None) == controlTypes.Role.ROW
-		]
-		if any(rows):
-			return "\n".join(rows).rstrip()
 	try:
 		try:
 			info = obj.makeTextInfo(textInfos.POSITION_ALL)
@@ -243,20 +181,6 @@ def _findTerminalProvider():
 
 	seen = set()
 	candidates = []
-	if any(_isVsCodeTerminalObject(obj) for obj in context):
-		for root in [*reversed(ancestors), foreground]:
-			for obj in _iterDescendants(root):
-				if (
-					"xterm-accessibility-tree" in _ia2ClassNames(obj)
-					and id(obj) not in seen
-				):
-					seen.add(id(obj))
-					candidates.append(obj)
-					break
-			if candidates:
-				break
-		if not candidates:
-			candidates.append(focus)
 	for obj in context:
 		_, windowClassName = _objectIdentity(obj)
 		if windowClassName in _TERMINAL_TEXT_WINDOW_CLASSES and id(obj) not in seen:
@@ -364,6 +288,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._soundPlayer = SoundPlayer(_SOUND_DIRECTORY)
 		self._capturing = False
 		self._buildingView = False
+		self._viewerTimer = None
 		self._monitorTimer = None
 		self._monitorEventTimer = None
 		self._monitor = None
@@ -387,6 +312,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def terminate(self):
 		global _activePluginRef
+		self._stopTimer("_viewerTimer")
 		self._stopTimer("_monitorTimer")
 		self._stopTimer("_monitorEventTimer")
 		self._stopMonitoring(showResults=False)
@@ -406,40 +332,42 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		super().terminate()
 
 	@scriptHandler.script(
-		# Translators: Description of the command that opens terminal content.
-		description=_("Open terminal content as a structured virtual document"),
+		# Translators: Description of the command that opens terminal content or configures monitoring.
+		description=_(
+			"Open terminal content as a structured virtual document; press twice to monitor terminal text",
+		),
 		gesture="kb:nvda+shift+v",
 	)
 	def script_openTerminalVirtualView(self, gesture):
 		self._cleanupDeadMinttyLogSessions()
-		self._openViewer()
-
-	@scriptHandler.script(
-		# Translators: Description of the command that starts or stops terminal monitoring.
-		description=_("Start or stop monitoring terminal output"),
-		gesture="kb:nvda+shift+m",
-	)
-	def script_monitorTerminalOutput(self, gesture):
-		self._cleanupDeadMinttyLogSessions()
-		if not self._monitor:
-			self._configureMonitoring()
+		if scriptHandler.getLastScriptRepeatCount() > 0:
+			self._stopTimer("_viewerTimer")
+			if self._monitor:
+				provider, _title = _findTerminalProvider()
+				if (
+					_monitorTargetIsAlive(self._monitor)
+					and provider is not None
+					and _sameTerminalContext(self._monitor["provider"], provider)
+				):
+					self._stopMonitoring(showResults=True)
+				else:
+					self._stopMonitoring(showResults=False)
+					self._configureMonitoring()
+			else:
+				self._configureMonitoring()
 			return
-		provider, _title = _findTerminalProvider()
-		if (
-			_monitorTargetIsAlive(self._monitor)
-			and provider is not None
-			and _sameTerminalContext(self._monitor["provider"], provider)
-		):
-			self._stopMonitoring(showResults=True)
-			return
-		self._stopMonitoring(showResults=False)
-		self._configureMonitoring()
+		self._stopTimer("_viewerTimer")
+		self._viewerTimer = core.callLater(
+			int(config.conf["keyboard"]["multiPressTimeout"]) + _DOUBLE_PRESS_GRACE_MS,
+			self._openViewer,
+		)
 
 	def _openViewer(self):
+		self._viewerTimer = None
 		provider, title = _findTerminalProvider()
 		if provider is None:
 			ui.message(
-				_("AccessibleTerminalViewer is available only in Command Prompt, PowerShell, Windows Terminal, Git Bash, and the VS Code integrated terminal."),
+				_("AccessibleTerminalViewer is available only in Command Prompt, PowerShell, Windows Terminal, and Git Bash."),
 			)
 			return
 		self._captureAndOpen(provider, title)
@@ -460,8 +388,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return False
 		self._capturing = True
 		self._soundPlayer.play("AnalyzingSound.mp3")
-		if _isVsCodeTerminalObject(provider):
-			return self._startVsCodeBridgeCapture(onCaptured)
 		threading.Thread(
 			target=self._captureWorker,
 			args=(provider, onCaptured),
@@ -469,84 +395,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			daemon=True,
 		).start()
 		return True
-
-	def _startVsCodeBridgeCapture(self, onCaptured):
-		try:
-			clipboardSnapshot = ClipboardSnapshot.capture()
-		except Exception:
-			log.error("Unable to preserve the clipboard for VS Code capture", exc_info=True)
-			self._capturing = False
-			ui.message(_("The clipboard could not be preserved, so the VS Code terminal was not captured."))
-			return False
-		threading.Thread(
-			target=self._captureVsCodeBridgeWorker,
-			args=(clipboardSnapshot, onCaptured),
-			name="AccessibleTerminalViewerVSCodeBridge",
-			daemon=True,
-		).start()
-		return True
-
-	def _captureVsCodeBridgeWorker(self, clipboardSnapshot, onCaptured):
-		try:
-			result = requestVsCodeSnapshot()
-		except VsCodeBridgeError as error:
-			wx.CallAfter(
-				self._vsCodeBridgeCaptureFailed,
-				error,
-				clipboardSnapshot,
-			)
-			return
-		except Exception:
-			log.error("Unable to capture the VS Code terminal through its bridge", exc_info=True)
-			wx.CallAfter(
-				self._vsCodeBridgeCaptureFailed,
-				VsCodeBridgeError("captureFailed"),
-				clipboardSnapshot,
-			)
-			return
-		wx.CallAfter(
-			self._vsCodeBridgeCaptureFinished,
-			result,
-			clipboardSnapshot,
-			onCaptured,
-		)
-
-	def _vsCodeBridgeCaptureFinished(self, result, clipboardSnapshot, onCaptured):
-		try:
-			if result["copied"]:
-				clipboardSnapshot.restoreIfUnchanged(result["clipboardText"])
-		finally:
-			clipboardSnapshot.release()
-		self._captureFinished(result["text"], onCaptured)
-
-	def _vsCodeBridgeCaptureFailed(self, error, clipboardSnapshot):
-		try:
-			if error.copied:
-				clipboardSnapshot.restoreIfUnchanged(
-					error.clipboardText,
-					error.clipboardHash,
-				)
-		finally:
-			clipboardSnapshot.release()
-		self._capturing = False
-		messages = {
-			"bridgeUnavailable": _(
-				"The AccessibleTerminalViewer Bridge extension for Visual Studio Code is not installed or running.",
-			),
-			"invalidBridgeMetadata": _(
-				"The AccessibleTerminalViewer Bridge extension has invalid connection information. Restart Visual Studio Code.",
-			),
-			"noActiveTerminal": _("No active Visual Studio Code terminal is available."),
-			"windowNotFocused": _(
-				"The Visual Studio Code window containing the terminal is not focused.",
-			),
-			"activeTerminalChanged": _(
-				"The active Visual Studio Code terminal changed during capture. Try again.",
-			),
-			"snapshotTooLarge": _("The Visual Studio Code terminal content is too large to capture safely."),
-			"copyFailed": _("Visual Studio Code could not copy the active terminal content."),
-		}
-		ui.message(messages.get(error.code, _("The Visual Studio Code terminal could not be captured.")))
 
 	def _captureWorker(self, provider, onCaptured):
 		try:
@@ -612,7 +460,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		provider, title = _findTerminalProvider()
 		if provider is None:
 			ui.message(
-				_("Start monitoring from Command Prompt, PowerShell, Windows Terminal, Git Bash, or the VS Code integrated terminal."),
+				_("Start monitoring from Command Prompt, PowerShell, Windows Terminal, or Git Bash."),
 			)
 			return
 		self._monitorDialog = showMonitorDialog(
@@ -1131,24 +979,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return
 		if _sameTerminalContext(monitor["provider"], obj):
 			self._scheduleMonitorEventCheck()
-
-	def event_liveRegionChange(self, obj, nextHandler):
-		nextHandler()
-		monitor = self._monitor
-		if (
-			not monitor
-			or monitor["usesMinttyLog"]
-			or not _isVsCodeTerminalObject(monitor["provider"])
-			or not _sameTerminalContext(monitor["provider"], obj)
-		):
-			return
-		output = (getattr(obj, "name", "") or "").strip()
-		if not output:
-			return
-		if not monitor["usesLiveOutput"]:
-			log.info("Monitoring live VS Code integrated terminal output")
-			monitor["usesLiveOutput"] = True
-		self._handleLiveOutput(monitor, f"{output}\n")
 
 	def event_UIA_notification(
 		self,
