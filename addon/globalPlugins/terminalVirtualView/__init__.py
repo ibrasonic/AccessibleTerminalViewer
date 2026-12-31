@@ -20,7 +20,6 @@ from logHandler import log
 import scriptHandler
 import textInfos
 import ui
-import UIAHandler
 import watchdog
 import winUser
 import wx
@@ -79,8 +78,10 @@ _SOUND_DIRECTORY = os.path.join(_ADDON_ROOT, "sounds")
 _MONITOR_FALLBACK_INTERVAL_MS = 5000
 _MONITOR_EVENT_INTERVAL_MS = 25
 _MINTTY_LOG_INTERVAL_MS = 50
-_VSCODE_ACCESSIBLE_VIEW_RETRY_MS = 100
-_VSCODE_ACCESSIBLE_VIEW_MAX_RETRIES = 20
+_VSCODE_SCROLL_WAIT_MS = 50
+_VSCODE_SCROLL_INITIAL_WAIT_MS = 100
+_VSCODE_SCROLL_MAX_UNCHANGED_POLLS = 5
+_VSCODE_SCROLL_MAX_PAGES = 500
 _WM_SYSCOMMAND = 0x0112
 _MINTTY_TOGGLE_LOGGING_COMMAND = 0x01F0
 _RESULT_TARGET_NAME_PREFIX = "AccessibleTerminalViewer result "
@@ -129,22 +130,6 @@ def _isVsCodeTerminalObject(obj):
 		getattr(obj, "role", None) == controlTypes.Role.EDITABLETEXT
 		and name.lower().startswith("terminal ")
 	)
-
-
-def _isVsCodeAccessibleViewObject(obj):
-	if not _isVsCodeObject(obj):
-		return False
-	current = obj
-	for _index in range(8):
-		if current is None:
-			break
-		if "accessible-view" in _ia2ClassNames(current):
-			return True
-		name = (getattr(current, "name", "") or "").lower()
-		if name == "accessible view" or name.startswith("accessible view,"):
-			return True
-		current = getattr(current, "parent", None)
-	return False
 
 
 def _isTerminalObject(obj):
@@ -246,6 +231,14 @@ def _getText(obj):
 		log.error("Failed to retrieve text from a terminal object", exc_info=True)
 		return ""
 	return (text or "").replace("\0", " ").rstrip()
+
+
+def _appendViewportLines(lines, nextLines):
+	maxOverlap = min(len(lines), len(nextLines))
+	for overlap in range(maxOverlap, 0, -1):
+		if lines[-overlap:] == nextLines[:overlap]:
+			return [*lines, *nextLines[overlap:]]
+	return [*lines, *nextLines]
 
 
 def _findTerminalProvider():
@@ -480,7 +473,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._capturing = True
 		self._soundPlayer.play("AnalyzingSound.mp3")
 		if _isVsCodeTerminalObject(provider):
-			return self._startVsCodeAccessibleViewCapture(provider, onCaptured)
+			return self._startVsCodeViewportCapture(provider, onCaptured)
 		threading.Thread(
 			target=self._captureWorker,
 			args=(provider, onCaptured),
@@ -489,90 +482,89 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		).start()
 		return True
 
-	def _startVsCodeAccessibleViewCapture(self, provider, onCaptured):
-		self._vsCodeCaptureRequest = (provider, onCaptured)
+	def _startVsCodeViewportCapture(self, provider, onCaptured):
+		self._vsCodeCaptureRequest = {
+			"provider": provider,
+			"onCaptured": onCaptured,
+			"lines": [],
+			"lastText": None,
+			"unchangedPolls": 0,
+			"pages": 0,
+		}
 		try:
-			keyboardHandler.KeyboardInputGesture.fromName("alt+f2").send()
+			keyboardHandler.KeyboardInputGesture.fromName("control+home").send()
 		except Exception:
-			log.error("Unable to open the VS Code terminal accessible buffer", exc_info=True)
+			log.error("Unable to scroll to the top of the VS Code terminal", exc_info=True)
 			self._vsCodeCaptureRequest = None
 			self._capturing = False
-			ui.message(_("The VS Code terminal buffer could not be opened."))
+			ui.message(_("The VS Code terminal buffer could not be captured."))
 			return False
-		if self._vsCodeCaptureRequest is None:
-			return True
 		self._vsCodeCaptureTimer = core.callLater(
-			_VSCODE_ACCESSIBLE_VIEW_RETRY_MS,
-			self._findVsCodeAccessibleView,
-			provider,
-			onCaptured,
-			0,
+			_VSCODE_SCROLL_INITIAL_WAIT_MS,
+			self._captureVsCodeViewport,
 		)
 		return True
 
-	def _findVsCodeAccessibleView(self, provider, onCaptured, retryCount):
+	def _captureVsCodeViewport(self):
 		self._vsCodeCaptureTimer = None
-		if self._vsCodeCaptureRequest is None:
+		request = self._vsCodeCaptureRequest
+		if request is None:
 			return
-		focus = api.getFocusObject()
-		ancestors = list(api.getFocusAncestors())
-		accessibleView = next(
-			(
-				obj
-				for obj in [focus, *reversed(ancestors)]
-				if _isVsCodeAccessibleViewObject(obj)
-			),
-			None,
-		)
-		if accessibleView is None:
-			if retryCount < _VSCODE_ACCESSIBLE_VIEW_MAX_RETRIES:
-				self._vsCodeCaptureTimer = core.callLater(
-					_VSCODE_ACCESSIBLE_VIEW_RETRY_MS,
-					self._findVsCodeAccessibleView,
-					provider,
-					onCaptured,
-					retryCount + 1,
-				)
+		provider, _title = _findTerminalProvider()
+		if provider is None or not _sameTerminalContext(request["provider"], provider):
+			self._finishVsCodeViewportCapture("")
+			return
+		text = _getText(provider)
+		if not text:
+			request["unchangedPolls"] += 1
+			if request["unchangedPolls"] < _VSCODE_SCROLL_MAX_UNCHANGED_POLLS:
+				self._scheduleVsCodeViewportCapture()
 				return
-			self._capturing = False
-			self._vsCodeCaptureRequest = None
-			try:
-				keyboardHandler.KeyboardInputGesture.fromName("escape").send()
-			except Exception:
-				log.error("Unable to dismiss the unavailable VS Code terminal buffer", exc_info=True)
-			ui.message(_("The VS Code terminal buffer did not become available."))
+			self._finishVsCodeViewportCapture("")
 			return
-		self._captureVsCodeAccessibleView(accessibleView, onCaptured)
+		if text == request["lastText"]:
+			request["unchangedPolls"] += 1
+			if request["unchangedPolls"] < _VSCODE_SCROLL_MAX_UNCHANGED_POLLS:
+				self._scheduleVsCodeViewportCapture()
+				return
+			self._finishVsCodeViewportCapture("\n".join(request["lines"]).rstrip())
+			return
+		request["unchangedPolls"] = 0
+		request["lastText"] = text
+		request["lines"] = _appendViewportLines(
+			request["lines"],
+			text.splitlines(),
+		)
+		request["pages"] += 1
+		if request["pages"] >= _VSCODE_SCROLL_MAX_PAGES:
+			log.warning(
+				"Stopped VS Code terminal capture after %s viewports",
+				_VSCODE_SCROLL_MAX_PAGES,
+			)
+			self._finishVsCodeViewportCapture("\n".join(request["lines"]).rstrip())
+			return
+		try:
+			keyboardHandler.KeyboardInputGesture.fromName("shift+pageDown").send()
+		except Exception:
+			log.error("Unable to scroll the VS Code terminal during capture", exc_info=True)
+			self._finishVsCodeViewportCapture("\n".join(request["lines"]).rstrip())
+			return
+		self._scheduleVsCodeViewportCapture()
 
-	def _captureVsCodeAccessibleView(self, accessibleView, onCaptured):
-		self._stopTimer("_vsCodeCaptureTimer")
-		self._vsCodeCaptureRequest = None
-		UIAHandler.handler.MTAThreadQueue.put_nowait(
-			lambda: self._captureVsCodeUIAValue(onCaptured),
+	def _scheduleVsCodeViewportCapture(self):
+		self._vsCodeCaptureTimer = core.callLater(
+			_VSCODE_SCROLL_WAIT_MS,
+			self._captureVsCodeViewport,
 		)
 
-	def _captureVsCodeUIAValue(self, onCaptured):
+	def _finishVsCodeViewportCapture(self, text):
+		request = self._vsCodeCaptureRequest
+		self._vsCodeCaptureRequest = None
 		try:
-			element = UIAHandler.handler.clientObject.GetFocusedElement()
-			text = element.getCurrentPropertyValue(
-				UIAHandler.UIA.UIA_ValueValuePropertyId,
-			)
-			if not isinstance(text, str):
-				text = ""
+			keyboardHandler.KeyboardInputGesture.fromName("control+end").send()
 		except Exception:
-			log.error(
-				"Unable to capture the VS Code terminal buffer through UI Automation",
-				exc_info=True,
-			)
-			text = ""
-		wx.CallAfter(self._captureVsCodeUIAValueFinished, text, onCaptured)
-
-	def _captureVsCodeUIAValueFinished(self, text, onCaptured):
-		try:
-			keyboardHandler.KeyboardInputGesture.fromName("escape").send()
-		except Exception:
-			log.error("Unable to close the VS Code terminal accessible buffer", exc_info=True)
-		self._captureFinished(text, onCaptured)
+			log.error("Unable to restore the VS Code terminal scroll position", exc_info=True)
+		self._captureFinished(text, request["onCaptured"] if request else lambda _text: None)
 
 	def _captureWorker(self, provider, onCaptured):
 		try:
@@ -1147,14 +1139,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			except RuntimeError:
 				pass
 			setattr(self, attributeName, None)
-
-	def event_gainFocus(self, obj, nextHandler):
-		nextHandler()
-		request = self._vsCodeCaptureRequest
-		if request is None or not _isVsCodeAccessibleViewObject(obj):
-			return
-		_provider, onCaptured = request
-		self._captureVsCodeAccessibleView(obj, onCaptured)
 
 	def event_textChange(self, obj, nextHandler):
 		nextHandler()

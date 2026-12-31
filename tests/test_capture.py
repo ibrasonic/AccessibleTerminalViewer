@@ -19,10 +19,10 @@ def loadGetText():
 		"_objectIdentity",
 		"_ia2ClassNames",
 		"_isVsCodeObject",
-		"_isVsCodeAccessibleViewObject",
 		"_isVsCodeTerminalObject",
 		"_iterDescendants",
 		"_getText",
+		"_appendViewportLines",
 	}
 	functions = [
 		node
@@ -49,7 +49,7 @@ def loadGetText():
 		),
 	}
 	exec(compile(module, str(PLUGIN_PATH), "exec"), namespace)
-	return namespace["_getText"]
+	return namespace
 
 
 def loadTerminalContextFunctions():
@@ -58,7 +58,6 @@ def loadTerminalContextFunctions():
 		"_objectIdentity",
 		"_ia2ClassNames",
 		"_isVsCodeObject",
-		"_isVsCodeAccessibleViewObject",
 		"_isVsCodeTerminalObject",
 		"_isTerminalObject",
 		"_topLevelWindowHandle",
@@ -111,7 +110,7 @@ class CaptureTests(unittest.TestCase):
 		)
 
 		self.assertEqual(
-			loadGetText()(provider),
+			loadGetText()["_getText"](provider),
 			"beginning\n...\nvisible end",
 		)
 		self.assertEqual(positions, ["all"])
@@ -130,7 +129,7 @@ class CaptureTests(unittest.TestCase):
 
 		provider = SimpleNamespace(makeTextInfo=makeTextInfo)
 
-		self.assertEqual(loadGetText()(provider), "fallback buffer")
+		self.assertEqual(loadGetText()["_getText"](provider), "fallback buffer")
 		self.assertEqual(expandedUnits, ["story"])
 
 	def test_reads_vscode_terminal_accessibility_rows(self):
@@ -157,8 +156,27 @@ class CaptureTests(unittest.TestCase):
 		)
 
 		self.assertEqual(
-			loadGetText()(provider),
+			loadGetText()["_getText"](provider),
 			"PS C:\\> nmap scanme.nmap.org\nPORT  STATE  SERVICE",
+		)
+
+	def test_merges_overlapping_vscode_terminal_viewports(self):
+		appendViewportLines = loadGetText()["_appendViewportLines"]
+
+		self.assertEqual(
+			appendViewportLines(
+				["one", "two", "three"],
+				["three", "four", "five"],
+			),
+			["one", "two", "three", "four", "five"],
+		)
+
+	def test_preserves_nonoverlapping_vscode_terminal_viewports(self):
+		appendViewportLines = loadGetText()["_appendViewportLines"]
+
+		self.assertEqual(
+			appendViewportLines(["one", "two"], ["three", "four"]),
+			["one", "two", "three", "four"],
 		)
 
 	def test_terminal_context_accepts_different_children_of_same_window(self):
@@ -264,24 +282,6 @@ class CaptureTests(unittest.TestCase):
 
 		self.assertTrue(functions["_sameTerminalContext"](provider, row))
 		self.assertFalse(functions["_sameTerminalContext"](provider, editor))
-
-	def test_vscode_accessible_view_is_identified_by_container_class(self):
-		functions = loadTerminalContextFunctions()
-		appModule = SimpleNamespace(appName="code")
-		container = SimpleNamespace(
-			IA2Attributes={"class": "accessible-view"},
-			appModule=appModule,
-			parent=None,
-			name="",
-		)
-		editor = SimpleNamespace(
-			IA2Attributes={"class": "monaco-editor"},
-			appModule=appModule,
-			parent=container,
-			name="",
-		)
-
-		self.assertTrue(functions["_isVsCodeAccessibleViewObject"](editor))
 
 	def test_mintty_live_lines_reach_native_nvda_and_monitor(self):
 		nativeLines = []
