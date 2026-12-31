@@ -247,6 +247,16 @@ def _getText(obj):
 	return (text or "").replace("\0", " ").rstrip()
 
 
+def _getVsCodeAccessibleViewText(obj):
+	try:
+		text = obj.value
+	except (AttributeError, LookupError, RuntimeError, comtypes.COMError):
+		text = None
+	if text:
+		return text.replace("\0", " ").rstrip()
+	return _getText(obj)
+
+
 def _findTerminalProvider():
 	focus = api.getFocusObject()
 	foreground = api.getForegroundObject()
@@ -547,7 +557,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._stopTimer("_vsCodeCaptureTimer")
 		self._vsCodeCaptureRequest = None
 		try:
-			text = _getText(accessibleView)
+			text = _getVsCodeAccessibleViewText(accessibleView)
 		except Exception:
 			log.error("Unable to capture the VS Code terminal buffer", exc_info=True)
 			text = ""
