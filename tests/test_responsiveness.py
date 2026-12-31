@@ -44,6 +44,15 @@ class ResponsivenessTests(unittest.TestCase):
 		self.assertIn("gesture.send()", source)
 		self.assertIn("showSearchDialog(", source)
 
+	def test_search_result_moves_in_original_viewer(self):
+		source = PLUGIN_PATH.read_text(encoding="utf-8")
+		self.assertIn("def _moveBrowseCursorToSearchMatch(", source)
+		self.assertIn('context["viewerObject"]', source)
+		self.assertIn('match["lineOccurrence"]', source)
+		self.assertIn('match["keywordOccurrence"]', source)
+		self.assertNotIn("_startSearchResultsDocumentBuild", source)
+		self.assertNotIn("_buildSearchResultsDocument", source)
+
 	def test_viewer_and_monitoring_have_independent_gestures(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
 		self.assertIn('gesture="kb:nvda+shift+v"', source)
@@ -111,8 +120,13 @@ class ResponsivenessTests(unittest.TestCase):
 		self.assertIn("class DetectionResultLink:", source)
 		self.assertIn("chooseNVDAObjectOverlayClasses", source)
 		self.assertIn("targetGetter(targetId)", source)
+		self.assertIn("def _applyBrowseCursorPosition(", source)
 		self.assertIn("info.updateCaret()", source)
 		self.assertIn("treeInterceptor._set_selection(info)", source)
+		self.assertEqual(
+			source.count("_applyBrowseCursorPosition(treeInterceptor, info)"),
+			3,
+		)
 
 	def test_cmd_monitoring_recovers_disconnected_provider(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")

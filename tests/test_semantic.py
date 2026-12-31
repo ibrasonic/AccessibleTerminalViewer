@@ -311,11 +311,39 @@ class BuildDocumentTests(unittest.TestCase):
 					"line": "first Target",
 					"lineIndex": 0,
 					"lineNumber": 1,
+					"lineOccurrence": 0,
+					"keywordOccurrence": 0,
 				},
 				{
 					"line": "third target",
 					"lineIndex": 2,
 					"lineNumber": 3,
+					"lineOccurrence": 0,
+					"keywordOccurrence": 1,
+				},
+			],
+		)
+
+	def test_search_matches_track_repeated_lines_and_keywords(self):
+		self.assertEqual(
+			semantic.findSearchMatches(
+				"target target\nother\nTARGET TARGET",
+				"target",
+			),
+			[
+				{
+					"line": "target target",
+					"lineIndex": 0,
+					"lineNumber": 1,
+					"lineOccurrence": 0,
+					"keywordOccurrence": 0,
+				},
+				{
+					"line": "TARGET TARGET",
+					"lineIndex": 2,
+					"lineNumber": 3,
+					"lineOccurrence": 1,
+					"keywordOccurrence": 2,
 				},
 			],
 		)
@@ -350,24 +378,6 @@ class BuildDocumentTests(unittest.TestCase):
 		self.assertIn('id="detectedResult0"', document)
 		self.assertIn("<mark>target</mark>", document)
 		self.assertIn("<table>", document)
-
-	def test_search_results_use_line_labels_and_focus_selected_result(self):
-		document = semantic.buildResultsDocument(
-			"first target\nsecond\nthird target",
-			"Terminal",
-			[
-				{"line": "first target", "label": "Line 1: first target"},
-				{"line": "third target", "label": "Line 3: third target"},
-			],
-			"target",
-			focusResultIndex=1,
-			resultsHeading="Search results",
-		)
-
-		self.assertIn("<h1>Search results</h1>", document)
-		self.assertIn("Line 1: first target", document)
-		self.assertIn("Line 3: third target", document)
-		self.assertIn("getElementById('detectedResult1')", document)
 
 	def test_results_map_to_newest_matching_terminal_content(self):
 		document = semantic.buildResultsDocument(

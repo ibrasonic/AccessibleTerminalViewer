@@ -234,6 +234,12 @@ def _resultTargetIdFromLink(obj):
 	return None
 
 
+def _applyBrowseCursorPosition(treeInterceptor, info):
+	info.collapse()
+	info.updateCaret()
+	treeInterceptor._set_selection(info)
+
+
 def _moveBrowseCursorToAnchor(link, targetId):
 	treeInterceptor = getattr(link, "treeInterceptor", None)
 	if treeInterceptor is None:
@@ -251,12 +257,51 @@ def _moveBrowseCursorToAnchor(link, targetId):
 			info = treeInterceptor.makeTextInfo(textInfos.POSITION_FIRST)
 			if not info.find(f"{_RESULT_TARGET_NAME_PREFIX}{resultNumber}"):
 				raise LookupError(f"Unable to find {targetId} in the browse document")
-		info.collapse()
-		info.updateCaret()
-		treeInterceptor._set_selection(info)
+		_applyBrowseCursorPosition(treeInterceptor, info)
 		log.info("Moved browse cursor to %s", targetId)
 	except Exception:
 		log.error("Unable to move the browse cursor to a detected result", exc_info=True)
+
+
+def _findTextOccurrence(treeInterceptor, title, text, occurrence):
+	info = treeInterceptor.makeTextInfo(textInfos.POSITION_FIRST)
+	if title and info.find(title):
+		info.collapse(end=True)
+	for index in range(occurrence + 1):
+		if not info.find(text):
+			return None
+		if index < occurrence:
+			info.collapse(end=True)
+	return info
+
+
+def _moveBrowseCursorToSearchMatch(viewerObject, title, match, keyword):
+	treeInterceptor = getattr(viewerObject, "treeInterceptor", None)
+	if treeInterceptor is None:
+		ui.message(_("The original terminal viewer is no longer available."))
+		return
+	try:
+		focusTarget = getattr(treeInterceptor, "rootNVDAObject", None) or viewerObject
+		focusTarget.setFocus()
+		info = _findTextOccurrence(
+			treeInterceptor,
+			title,
+			match["line"],
+			match["lineOccurrence"],
+		)
+		if info is None:
+			info = _findTextOccurrence(
+				treeInterceptor,
+				title,
+				keyword,
+				match["keywordOccurrence"],
+			)
+		if info is None:
+			raise LookupError("Unable to find the selected search result")
+		_applyBrowseCursorPosition(treeInterceptor, info)
+	except Exception:
+		log.error("Unable to move the browse cursor to a search result", exc_info=True)
+		ui.message(_("The selected result could not be located in the terminal viewer."))
 
 
 class DetectionResultLink:
@@ -392,7 +437,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		)
 
 	def _getActiveViewerSearchContext(self):
-		for obj in (api.getForegroundObject(), api.getFocusObject()):
+		objects = (api.getForegroundObject(), api.getFocusObject())
+		for obj in objects:
 			title = getattr(obj, "name", None)
 			context = self._viewerSearchContexts.get(title)
 			if context is None:
@@ -401,7 +447,17 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			if rootWindowHandle and not winUser.isWindow(rootWindowHandle):
 				del self._viewerSearchContexts[title]
 				return None
-			return context
+			viewerObject = next(
+				(
+					candidate
+					for candidate in reversed(objects)
+					if getattr(candidate, "treeInterceptor", None) is not None
+				),
+				None,
+			)
+			if viewerObject is None:
+				return None
+			return {**context, "viewerObject": viewerObject}
 		return None
 
 	def _searchDialogClosed(self):
@@ -409,21 +465,13 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def _openSearchResult(self, context, keyword, matches, selection):
 		self._searchDialog = None
-		results = [
-			{
-				**match,
-				"label": _("Line {lineNumber}: {line}").format(
-					lineNumber=match["lineNumber"],
-					line=match["line"],
-				),
-			}
-			for match in matches
-		]
-		self._startSearchResultsDocumentBuild(
-			context,
+		core.callLater(
+			50,
+			_moveBrowseCursorToSearchMatch,
+			context["viewerObject"],
+			context["title"],
+			matches[selection],
 			keyword,
-			results,
-			selection,
 		)
 
 	def _openViewer(self):
@@ -1056,41 +1104,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			text,
 			monitor["title"],
 			monitor["rootWindowHandle"],
-		)
-
-	def _startSearchResultsDocumentBuild(self, context, keyword, results, selection):
-		if self._buildingView:
-			ui.message(_("The terminal virtual document is still being prepared."))
-			return
-		self._buildingView = True
-		threading.Thread(
-			target=self._buildSearchResultsDocument,
-			args=(context, keyword, results, selection),
-			name="AccessibleTerminalViewerSearchResultsBuilder",
-			daemon=True,
-		).start()
-
-	def _buildSearchResultsDocument(self, context, keyword, results, selection):
-		try:
-			document = buildResultsDocument(
-				context["text"],
-				context["title"],
-				results,
-				keyword,
-				focusResultIndex=selection,
-				resultsHeading=_("Search results"),
-			)
-		except Exception:
-			log.error("Unable to build terminal search results", exc_info=True)
-			wx.CallAfter(self._documentBuildFailed)
-			return
-		wx.CallAfter(
-			self._showDocument,
-			document,
-			_("Search terminal results"),
-			context["text"],
-			context["title"],
-			context["rootWindowHandle"],
 		)
 
 	def _stopTimer(self, attributeName):

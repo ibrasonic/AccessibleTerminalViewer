@@ -38,7 +38,7 @@ independently without stopping active monitoring.
 - **I** or **Shift+I:** move between list items.
 - **Ctrl+F:** search the current terminal snapshot. Typing filters an accessible
   list of matching lines with their structured-output line numbers. Activate a
-  result to open the anchored results view with that occurrence focused.
+  result to return directly to that occurrence in the original terminal viewer.
 - Use NVDA's table commands to navigate cells.
 - **Ctrl+Shift+C:** copy the viewer content.
 - **Escape:** close the viewer.

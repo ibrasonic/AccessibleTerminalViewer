@@ -262,15 +262,26 @@ def findSearchMatches(text, keyword):
 	if not keyword:
 		return []
 	needle = keyword.casefold()
-	return [
-		{
-			"line": line,
-			"lineIndex": index,
-			"lineNumber": index + 1,
-		}
-		for index, line in enumerate(cleanLines(text))
-		if needle in line.casefold()
-	]
+	matches = []
+	lineOccurrences = {}
+	keywordOccurrence = 0
+	for index, line in enumerate(cleanLines(text)):
+		foldedLine = line.casefold()
+		if needle not in foldedLine:
+			continue
+		lineOccurrence = lineOccurrences.get(foldedLine, 0)
+		matches.append(
+			{
+				"line": line,
+				"lineIndex": index,
+				"lineNumber": index + 1,
+				"lineOccurrence": lineOccurrence,
+				"keywordOccurrence": keywordOccurrence,
+			},
+		)
+		lineOccurrences[foldedLine] = lineOccurrence + 1
+		keywordOccurrence += foldedLine.count(needle)
+	return matches
 
 
 def _isPrompt(line):
@@ -728,8 +739,6 @@ def buildResultsDocument(
 	results,
 	keyword,
 	autoFocus=False,
-	focusResultIndex=None,
-	resultsHeading="Detected results",
 ):
 	markedText, replacements, anchoredResults = _markResultOccurrences(
 		text,
@@ -754,11 +763,7 @@ def buildResultsDocument(
 		for index in anchoredResults
 	)
 	autoFocusScript = ""
-	targetResultIndex = (
-		focusResultIndex
-		if focusResultIndex in anchoredResults
-		else anchoredResults[0] if autoFocus and anchoredResults else None
-	)
+	targetResultIndex = anchoredResults[0] if autoFocus and anchoredResults else None
 	if targetResultIndex is not None:
 		firstResultId = f"detectedResult{targetResultIndex}"
 		autoFocusScript = (
@@ -784,7 +789,7 @@ def buildResultsDocument(
 		"</head><body>"
 		'<div class="resultsLayout">'
 		'<nav class="resultsList">'
-		f"<h1>{escape(resultsHeading)}</h1>"
+		"<h1>Detected results</h1>"
 		f"<ol>{resultLinks}</ol>"
 		"</nav>"
 		'<main class="terminalContent" aria-label="Structured terminal content">'
