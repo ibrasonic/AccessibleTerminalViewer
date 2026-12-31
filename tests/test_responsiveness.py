@@ -109,7 +109,10 @@ class ResponsivenessTests(unittest.TestCase):
 		self.assertIn('"xterm-accessibility-tree"', source)
 		self.assertIn('fromName("alt+f2").send()', source)
 		self.assertIn('fromName("escape").send()', source)
-		self.assertIn("AccessibleTerminalViewerVSCodeCapture", source)
+		self.assertNotIn("AccessibleTerminalViewerVSCodeCapture", source)
+		self.assertNotIn("def _captureVsCodeAccessibleViewWorker", source)
+		self.assertIn("def event_gainFocus(", source)
+		self.assertIn("self._captureVsCodeAccessibleView(obj, onCaptured)", source)
 		self.assertIn("def event_liveRegionChange(", source)
 		self.assertIn("Monitoring live VS Code integrated terminal output", source)
 

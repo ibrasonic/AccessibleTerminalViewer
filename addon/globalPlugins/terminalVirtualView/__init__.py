@@ -384,6 +384,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._monitorTimer = None
 		self._monitorEventTimer = None
 		self._vsCodeCaptureTimer = None
+		self._vsCodeCaptureRequest = None
 		self._monitor = None
 		self._monitorDialog = None
 		self._minttyLogSessions = {}
@@ -409,6 +410,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._stopTimer("_monitorTimer")
 		self._stopTimer("_monitorEventTimer")
 		self._stopTimer("_vsCodeCaptureTimer")
+		self._vsCodeCaptureRequest = None
 		self._stopMonitoring(showResults=False)
 		try:
 			cleanupMinttyLogs()
@@ -493,13 +495,17 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		return True
 
 	def _startVsCodeAccessibleViewCapture(self, provider, onCaptured):
+		self._vsCodeCaptureRequest = (provider, onCaptured)
 		try:
 			keyboardHandler.KeyboardInputGesture.fromName("alt+f2").send()
 		except Exception:
 			log.error("Unable to open the VS Code terminal accessible buffer", exc_info=True)
+			self._vsCodeCaptureRequest = None
 			self._capturing = False
 			ui.message(_("The VS Code terminal buffer could not be opened."))
 			return False
+		if self._vsCodeCaptureRequest is None:
+			return True
 		self._vsCodeCaptureTimer = core.callLater(
 			_VSCODE_ACCESSIBLE_VIEW_RETRY_MS,
 			self._findVsCodeAccessibleView,
@@ -511,6 +517,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def _findVsCodeAccessibleView(self, provider, onCaptured, retryCount):
 		self._vsCodeCaptureTimer = None
+		if self._vsCodeCaptureRequest is None:
+			return
 		focus = api.getFocusObject()
 		ancestors = list(api.getFocusAncestors())
 		accessibleView = next(
@@ -532,32 +540,23 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				)
 				return
 			self._capturing = False
+			self._vsCodeCaptureRequest = None
 			try:
 				keyboardHandler.KeyboardInputGesture.fromName("escape").send()
 			except Exception:
 				log.error("Unable to dismiss the unavailable VS Code terminal buffer", exc_info=True)
 			ui.message(_("The VS Code terminal buffer did not become available."))
 			return
-		threading.Thread(
-			target=self._captureVsCodeAccessibleViewWorker,
-			args=(accessibleView, onCaptured),
-			name="AccessibleTerminalViewerVSCodeCapture",
-			daemon=True,
-		).start()
+		self._captureVsCodeAccessibleView(accessibleView, onCaptured)
 
-	def _captureVsCodeAccessibleViewWorker(self, accessibleView, onCaptured):
+	def _captureVsCodeAccessibleView(self, accessibleView, onCaptured):
+		self._stopTimer("_vsCodeCaptureTimer")
+		self._vsCodeCaptureRequest = None
 		try:
-			comtypes.CoInitialize()
-			try:
-				text = _getText(accessibleView)
-			finally:
-				comtypes.CoUninitialize()
+			text = _getText(accessibleView)
 		except Exception:
 			log.error("Unable to capture the VS Code terminal buffer", exc_info=True)
 			text = ""
-		wx.CallAfter(self._captureVsCodeAccessibleViewFinished, text, onCaptured)
-
-	def _captureVsCodeAccessibleViewFinished(self, text, onCaptured):
 		try:
 			keyboardHandler.KeyboardInputGesture.fromName("escape").send()
 		except Exception:
@@ -1137,6 +1136,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			except RuntimeError:
 				pass
 			setattr(self, attributeName, None)
+
+	def event_gainFocus(self, obj, nextHandler):
+		nextHandler()
+		request = self._vsCodeCaptureRequest
+		if request is None or not _isVsCodeAccessibleViewObject(obj):
+			return
+		_provider, onCaptured = request
+		self._captureVsCodeAccessibleView(obj, onCaptured)
 
 	def event_textChange(self, obj, nextHandler):
 		nextHandler()
