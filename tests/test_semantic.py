@@ -23,6 +23,11 @@ class BuildDocumentTests(unittest.TestCase):
 		)
 
 		self.assertIn("<h1>Command Prompt &amp; PowerShell</h1>", document)
+		self.assertIn(
+			'<button type="button" data-atv-action="ask-ai">'
+			"Ask AI about this output</button>",
+			document,
+		)
 		self.assertIn("<h2>C:\\Users\\Ada&gt; echo &lt;ready&gt;</h2>", document)
 		self.assertIn("<h2>PS C:\\Users\\Ada&gt; Get-Date</h2>", document)
 		self.assertIn("&lt;ready&gt;", document)

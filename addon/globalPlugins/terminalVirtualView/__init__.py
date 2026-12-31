@@ -15,6 +15,7 @@ import controlTypes
 import core
 import globalPluginHandler
 import globalVars
+from gui import settingsDialogs
 from logHandler import log
 import scriptHandler
 import textInfos
@@ -24,6 +25,8 @@ import winUser
 import wx
 
 from .detector import findChangedMatchingLines, findStreamMatchingLines
+from .aiChat import showAIChat
+from .aiSettings import AccessibleTerminalViewerAISettingsPanel, getAISettings
 from .monitorDialog import (
 	LIFETIME_CONTINUOUS,
 	showMonitorDialog,
@@ -37,6 +40,7 @@ from .minttyLogging import (
 from .semantic import buildDocument, buildResultsDocument
 from .searchDialog import showSearchDialog
 from .sounds import SoundPlayer
+from .terminalExecution import TerminalExecutionError, focusAndSendCommand
 from .updater import UpdateManager
 
 addonHandler.initTranslation()
@@ -313,6 +317,13 @@ class DetectionResultLink:
 		return result
 
 
+class AskAIButton:
+	def doAction(self, index=None):
+		plugin = _activePluginRef() if _activePluginRef else None
+		if plugin:
+			plugin._openAIChat()
+
+
 class MinttyLiveOutput:
 	def _reportNewLines(self, lines):
 		lines = list(lines)
@@ -343,6 +354,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._monitor = None
 		self._monitorDialog = None
 		self._searchDialog = None
+		self._aiChatDialog = None
 		self._viewerSearchContexts = {}
 		self._minttyLogSessions = {}
 		self._minttyLoggingConfigured = False
@@ -360,6 +372,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self._updateManager.check,
 			automatic=True,
 		)
+		categoryClasses = settingsDialogs.NVDASettingsDialog.categoryClasses
+		if AccessibleTerminalViewerAISettingsPanel not in categoryClasses:
+			categoryClasses.append(AccessibleTerminalViewerAISettingsPanel)
 
 	def terminate(self):
 		global _activePluginRef
@@ -376,6 +391,12 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			if dialog:
 				dialog.Destroy()
 				setattr(self, attributeName, None)
+		if self._aiChatDialog:
+			self._aiChatDialog.closeForShutdown()
+			self._aiChatDialog = None
+		categoryClasses = settingsDialogs.NVDASettingsDialog.categoryClasses
+		if AccessibleTerminalViewerAISettingsPanel in categoryClasses:
+			categoryClasses.remove(AccessibleTerminalViewerAISettingsPanel)
 		self._soundPlayer.terminate()
 		self._viewerSearchContexts.clear()
 		if _activePluginRef and _activePluginRef() is self:
@@ -473,6 +494,63 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			matches[selection],
 			keyword,
 		)
+
+	def _getActiveViewerContext(self):
+		for obj in (api.getForegroundObject(), api.getFocusObject()):
+			context = self._viewerSearchContexts.get(getattr(obj, "name", None))
+			if context is None:
+				continue
+			rootWindowHandle = context["rootWindowHandle"]
+			if rootWindowHandle and not winUser.isWindow(rootWindowHandle):
+				del self._viewerSearchContexts[getattr(obj, "name", None)]
+				return None
+			return context
+		return None
+
+	def _openAIChat(self):
+		context = self._getActiveViewerContext()
+		if context is None:
+			ui.message(_("The terminal viewer context is no longer available."))
+			return
+		if self._aiChatDialog:
+			self._aiChatDialog.Raise()
+			return
+		self._aiChatDialog = showAIChat(
+			context,
+			lambda command, execute: self._handleAICommand(
+				context,
+				command,
+				execute,
+			),
+			self._aiChatClosed,
+		)
+
+	def _aiChatClosed(self):
+		self._aiChatDialog = None
+
+	def _handleAICommand(self, context, command, execute):
+		if not getAISettings()["allowCommandExecution"]:
+			ui.message(_("Command insertion and execution are disabled in settings."))
+			return
+		rootWindowHandle = context["rootWindowHandle"]
+		core.callLater(
+			100,
+			self._sendAICommand,
+			rootWindowHandle,
+			command.command,
+			execute,
+		)
+
+	def _sendAICommand(self, rootWindowHandle, command, execute):
+		try:
+			focusAndSendCommand(rootWindowHandle, command, execute)
+		except TerminalExecutionError as error:
+			log.error("Unable to send an AI-suggested command to the terminal", exc_info=True)
+			ui.message(
+				_("The command was not sent: {error}").format(error=error),
+			)
+			return
+		ui.message(_("Command executed.") if execute else _("Command inserted. Review it and press Enter to run it."))
 
 	def _openViewer(self):
 		provider, title = _findTerminalProvider()
@@ -1172,6 +1250,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		appName, windowClassName = _objectIdentity(obj)
 		if appName == "mintty" and windowClassName == "mintty":
 			clsList.insert(0, MinttyLiveOutput)
+		if getattr(obj, "role", None) == controlTypes.Role.BUTTON:
+			try:
+				action = obj.HTMLAttributes["data-atv-action"]
+			except (AttributeError, LookupError, RuntimeError, comtypes.COMError):
+				action = None
+			if action == "ask-ai":
+				clsList.insert(0, AskAIButton)
+			return
 		if getattr(obj, "role", None) != controlTypes.Role.LINK:
 			return
 		targetId = _resultTargetIdFromLink(obj)

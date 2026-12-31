@@ -32,6 +32,10 @@
 		<li>Other output remains readable as preformatted text.</li>
 		<li>Blank-only rows and invisible terminal padding are removed.</li>
 		<li>Terminal output can be monitored for new matching text.</li>
+		<li>
+			Optional Groq or Google Gemini assistance can explain the current
+			snapshot and provide separately reviewable command suggestions.
+		</li>
 	</ul>
 
 	<h2>Installation</h2>
@@ -61,6 +65,32 @@
 		<li>Escape: close the viewer.</li>
 	</ul>
 	<p>The viewer is a snapshot. Open it again after output changes.</p>
+
+	<h2>Ask AI about terminal output</h2>
+	<p>
+		Activate the Ask AI about this output button in the viewer to open a
+		separate modeless chat window. The cleaned terminal snapshot is used as
+		hidden context. Use Up Arrow and Down Arrow to navigate conversation
+		messages. Enter on a message opens its complete plain-text content for
+		reading with the Arrow keys, Escape returns to the conversation, and
+		Ctrl+C copies the selected message. Enter sends from the message field,
+		while Shift+Enter inserts a new line.
+	</p>
+	<p>
+		Configure Groq or Google Gemini under NVDA Settings,
+		AccessibleTerminalViewer AI. API keys are stored in Windows Credential
+		Manager rather than NVDA's configuration file. The free-tier defaults are
+		openai/gpt-oss-120b for Groq and gemini-helium for Google Gemini. The
+		default context limit is 12,000 characters. Embeddings are not used.
+	</p>
+	<p>
+		AI command suggestions appear in a separate accessible list and are never
+		executed automatically. Command insertion and execution are disabled by
+		default. When enabled, the review dialog shows the exact command, target
+		terminal, explanation, elevation indication, and cautions. Insert without
+		executing is the default action. Execute requires explicit approval and
+		works only while the original terminal window can still be verified.
+	</p>
 
 	<h2>Monitor terminal output</h2>
 	<p>
@@ -104,7 +134,20 @@
 
 	<h2>Important notes</h2>
 	<ul>
-		<li>Terminal content stays on the computer.</li>
+		<li>
+			Terminal content stays on the computer unless Ask AI is used. The
+			cleaned context and chat messages are then sent to the selected
+			provider.
+		</li>
+		<li>
+			Google states that content submitted through its free API tier may be
+			used to improve its products.
+		</li>
+		<li>
+			Secret redaction is best effort. Inspect the context before sending
+			sensitive terminal output.
+		</li>
+		<li>AI explanations and suggested commands can be incorrect.</li>
 		<li>Only text exposed by the terminal accessibility API can be displayed.</li>
 		<li>Snapshot viewing cannot recover text already removed from terminal scrollback.</li>
 		<li>Native Git Bash retains complete new output only while monitoring is active.</li>

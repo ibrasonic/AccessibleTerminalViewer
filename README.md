@@ -15,6 +15,8 @@ It presents terminal output as a structured browse-mode document:
 - Numbered and bulleted output becomes lists.
 - Other output remains readable as preformatted text.
 - Blank-only rows and invisible terminal padding are removed.
+- Optional Groq or Google Gemini assistance can explain the current snapshot and
+  provide separately reviewable command suggestions.
 
 Requires NVDA 2024.1 or later. Last tested with NVDA 2026.3.1.
 
@@ -44,6 +46,43 @@ independently without stopping active monitoring.
 - **Escape:** close the viewer.
 
 The viewer is a snapshot. Open it again after terminal output changes.
+
+## Ask AI about terminal output
+
+The viewer contains an **Ask AI about this output** button. It opens a separate,
+modeless chat window and uses the cleaned terminal snapshot as hidden context.
+Conversation messages are exposed as an accessible list:
+
+- **Up Arrow** and **Down Arrow:** move between conversation messages.
+- **Enter** on a conversation message: open its complete plain-text content for
+  reading with the Arrow keys.
+- **Escape** in an opened message: return to the conversation.
+- **Ctrl+C** on a conversation message: copy that complete message.
+- **Enter** in the message field: send.
+- **Shift+Enter:** insert a new line.
+- **Stop:** ignore a pending response while its network operation finishes in
+  the background.
+
+Configure the feature under **NVDA Settings, AccessibleTerminalViewer AI**:
+
+1. Select Groq or Google Gemini.
+2. Enter the provider's API key. Keys are stored in Windows Credential Manager,
+   not in NVDA's configuration file.
+3. Optionally test the selected provider.
+4. Keep likely-secret redaction enabled.
+
+The free-tier defaults are `openai/gpt-oss-120b` for Groq and `gemini-helium`
+for Google Gemini. The default context limit is 12,000 characters to remain
+practical with free request and token quotas. Repeated context is positioned for
+provider prompt caching; embeddings are not used.
+
+AI responses may include a separate accessible list of suggested commands.
+Commands are never executed automatically. Command insertion and execution are
+disabled by default. If enabled in settings, reviewing a suggestion displays
+the exact command, target terminal, explanation, elevation indication, and
+cautions. **Insert without executing** is the default action. **Execute**
+requires explicit approval for that command and sends it only to the original
+terminal window if that window can still be verified.
 
 ## Monitor terminal output
 
@@ -90,8 +129,14 @@ NVDA's Input Gestures dialog under Text Review.
 
 ## Important notes
 
-- Terminal content stays on your computer. Network access is used only for
-  GitHub update checks and downloads.
+- Terminal content stays on your computer unless you explicitly ask AI. The
+  cleaned context and chat messages are then sent to the selected provider.
+- Google states that content submitted through its free API tier may be used to
+  improve its products. Review the current terms for the selected provider.
+- Secret redaction is best effort and cannot guarantee that every credential or
+  private value is removed.
+- AI explanations and commands can be incorrect. Terminal output is treated as
+  untrusted data, and every command must be reviewed by the user.
 - The add-on works only with text exposed by the terminal accessibility API.
 - Snapshot viewing cannot recover text already removed from terminal scrollback.
 - Native Git Bash can retain complete new output only while monitoring is active.

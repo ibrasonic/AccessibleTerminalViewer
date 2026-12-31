@@ -600,6 +600,10 @@ def buildDocument(text, title, detectedLine=None):
 		)
 	else:
 		parts.append(f"<h1>{escape(title)}</h1>")
+	parts.append(
+		'<button type="button" data-atv-action="ask-ai">'
+		"Ask AI about this output</button>",
+	)
 	index = 0
 	plainLines = []
 
