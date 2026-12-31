@@ -162,9 +162,17 @@ class CaptureTests(unittest.TestCase):
 			"PS C:\\> nmap scanme.nmap.org\nPORT  STATE  SERVICE",
 		)
 
-	def test_reads_vscode_accessible_view_value_without_text_range(self):
+	def test_reads_vscode_accessible_view_through_raw_ia2_text(self):
+		textObject = SimpleNamespace(
+			nCharacters=22,
+			text=lambda start, end: (
+				"first line\nsecond line"
+				if (start, end) == (0, 22)
+				else self.fail("Unexpected IA2 text range")
+			),
+		)
 		provider = SimpleNamespace(
-			value="first line\nsecond line",
+			IAccessibleTextObject=textObject,
 			makeTextInfo=lambda _position: self.fail("Text range should not be created"),
 		)
 

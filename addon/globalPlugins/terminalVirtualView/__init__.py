@@ -249,7 +249,8 @@ def _getText(obj):
 
 def _getVsCodeAccessibleViewText(obj):
 	try:
-		text = obj.value
+		textObject = obj.IAccessibleTextObject
+		text = textObject.text(0, textObject.nCharacters)
 	except (AttributeError, LookupError, RuntimeError, comtypes.COMError):
 		text = None
 	if text:
