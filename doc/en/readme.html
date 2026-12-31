@@ -18,6 +18,16 @@
 	<ul>
 		<li>Command lines become headings.</li>
 		<li>Supported tabular output becomes tables.</li>
+		<li>
+			Popular Kali Linux and pentesting output is recognized, including
+			Aircrack-ng live tables, Nmap ports, TShark packets, network discovery,
+			Metasploit options, web enumeration results, SQL tables, and
+			cracking-tool status.
+		</li>
+		<li>
+			Screen-redrawing tools such as airodump-ng show their latest coherent
+			tables instead of repeated refresh snapshots.
+		</li>
 		<li>Numbered and bulleted output becomes lists.</li>
 		<li>Other output remains readable as preformatted text.</li>
 		<li>Blank-only rows and invisible terminal padding are removed.</li>
@@ -54,8 +64,10 @@
 		is retained while monitoring so fast output can still be detected after
 		it leaves the terminal's scrollback. In native Git Bash, the add-on
 		enables mintty's built-in logging only while monitoring and reads a
-		per-session temporary log. On first use, close and reopen Git Bash once
-		when prompted. Temporary logs are removed when monitoring or NVDA stops.
+		per-session temporary log. Managed logging settings are installed when
+		NVDA loads the add-on, with logging disabled by default. The log can be
+		reused for multiple monitoring sessions in the same Git Bash window and
+		is removed when that terminal closes or NVDA stops.
 	</p>
 	<p>
 		For continuous monitoring, double-press NVDA+Shift+V again to stop.

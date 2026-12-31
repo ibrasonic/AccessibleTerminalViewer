@@ -122,6 +122,126 @@ class BuildDocumentTests(unittest.TestCase):
 		self.assertIn("<td>Running</td>", document)
 		self.assertNotIn("<td>---</td>", document)
 
+	def test_airodump_access_points_and_stations_become_separate_tables(self):
+		document = semantic.buildDocument(
+			"CH  8 ][ Elapsed: 4 s ][ 2018-11-22 13:44\n"
+			"BSSID              PWR  Beacons    #Data, #/s  CH  MB   ENC  CIPHER AUTH ESSID\n"
+			"FC:15:B4:CF:0A:55  -70        2        0    0   6  54e. WPA2 CCMP   PSK  HP-Print-55-ENVY 4500 series\n"
+			"BSSID              STATION            PWR   Rate    Lost    Frames  Probe\n"
+			"(not associated)   A0:63:91:43:C2:D5  -70    0 - 1      0        1  TT-D59979",
+			"airodump-ng",
+		)
+
+		self.assertEqual(document.count("<table>"), 2)
+		self.assertIn('<th scope="col">Beacons</th>', document)
+		self.assertIn('<th scope="col">STATION</th>', document)
+		self.assertIn("<td>HP-Print-55-ENVY 4500 series</td>", document)
+		self.assertIn("<td>0 - 1</td>", document)
+		self.assertIn("<td>TT-D59979</td>", document)
+
+	def test_terminal_redraw_keeps_latest_airodump_snapshot(self):
+		document = semantic.buildDocument(
+			"\x1b[2J\x1b[H"
+			"BSSID              PWR  Beacons    #Data, #/s  CH  MB   ENC  CIPHER AUTH ESSID\n"
+			"00:11:22:33:44:55  -70        1        0    0   6  54e  WPA2 CCMP   PSK  old-network"
+			"\x1b[H"
+			"BSSID              PWR  Beacons    #Data, #/s  CH  MB   ENC  CIPHER AUTH ESSID\x1b[K\n"
+			"AA:BB:CC:DD:EE:FF  -40       20       15    2  11  54e  WPA2 CCMP   PSK  latest-network\x1b[K",
+			"airodump-ng",
+		)
+
+		self.assertIn("<td>latest-network</td>", document)
+		self.assertNotIn("old-network", document)
+		self.assertEqual(document.count("<table>"), 1)
+
+	def test_nmap_ports_and_script_output_are_not_merged(self):
+		document = semantic.buildDocument(
+			"Nmap scan report for scanme.nmap.org (64.13.134.52)\n"
+			"PORT      STATE  SERVICE VERSION\n"
+			"22/tcp    open   ssh     OpenSSH 4.3 (protocol 2.0)\n"
+			"25/tcp    closed smtp\n"
+			"|_html-title: Go ahead and ScanMe!",
+			"Nmap",
+		)
+
+		self.assertIn("<h3>Nmap scan report for scanme.nmap.org (64.13.134.52)</h3>", document)
+		self.assertIn("<td>OpenSSH 4.3 (protocol 2.0)</td>", document)
+		self.assertIn("<pre>|_html-title: Go ahead and ScanMe!</pre>", document)
+
+	def test_headerless_packet_and_discovery_rows_become_tables(self):
+		document = semantic.buildDocument(
+			"35 29.947879 192.168.0.55 → 192.168.0.91 HTTP 423 HTTP/1.1 200 OK\n"
+			"36 30.100000 192.168.0.91 → 192.168.0.55 TCP 60 443 → 51514 [ACK]\n"
+			"172.16.193.1 00:50:56:c0:00:08 VMware, Inc.",
+			"Network tools",
+		)
+
+		self.assertEqual(document.count("<table>"), 2)
+		self.assertIn('<th scope="col">Info</th>', document)
+		self.assertIn("<td>HTTP/1.1 200 OK</td>", document)
+		self.assertIn('<th scope="col">Vendor</th>', document)
+		self.assertIn("<td>VMware, Inc.</td>", document)
+
+	def test_web_scanner_results_become_tables(self):
+		document = semantic.buildDocument(
+			"favicon.ico  [Status: 200, Size: 1406, Words: 5, Lines: 2, Duration: 226ms]\n"
+			"admin        [Status: 301, Size: 0, Words: 1, Lines: 1, Duration: 10ms]\n"
+			"/login (Status: 200) [Size: 512]\n"
+			"/admin (Status: 301) [Size: 0] [--> /admin/]",
+			"Web enumeration",
+		)
+
+		self.assertEqual(document.count("<table>"), 2)
+		self.assertIn("<td>226ms</td>", document)
+		self.assertIn("<td>/admin/</td>", document)
+
+	def test_sqlmap_grid_hashcat_records_and_enum_heading_are_structured(self):
+		document = semantic.buildDocument(
+			" ==========================\n"
+			"|    Target Information    |\n"
+			" ==========================\n"
+			"Session..........: hashcat\n"
+			"Status...........: Running\n"
+			"Database: master\n"
+			"Table: log\n"
+			"+--------+----------+\n"
+			"| Column | Type     |\n"
+			"+--------+----------+\n"
+			"| date   | datetime |\n"
+			"+--------+----------+",
+			"Pentesting tools",
+		)
+
+		self.assertIn("<h3>Target Information</h3>", document)
+		self.assertIn("<td>Session</td><td>hashcat</td>", document)
+		self.assertIn("<h3>Database: master</h3>", document)
+		self.assertIn("<h3>Table: log</h3>", document)
+		self.assertIn('<th scope="col">Column</th>', document)
+		self.assertIn("<td>datetime</td>", document)
+
+	def test_metasploit_options_preserve_empty_current_setting(self):
+		document = semantic.buildDocument(
+			"Name           Current Setting  Required  Description\n"
+			"RHOSTS                          yes       The target host(s)\n"
+			"RPORT          445              yes       The target port (TCP)",
+			"Metasploit",
+		)
+
+		self.assertIn("<td>RHOSTS</td><td></td><td>yes</td>", document)
+		self.assertIn("<td>RPORT</td><td>445</td><td>yes</td>", document)
+
+	def test_bracketed_tool_status_records_become_table(self):
+		document = semantic.buildDocument(
+			"[DATA] 6 tasks, 1 server, 1003 login tries\n"
+			"[DATA] attacking service ssh on port 22\n"
+			"[+] Waiting for beacon from E0:3F:49:6A:57:78",
+			"Pentesting tools",
+		)
+
+		self.assertIn('<th scope="col">Status</th>', document)
+		self.assertIn("<td>DATA</td>", document)
+		self.assertIn("<td>+</td>", document)
+
 	def test_lists_become_semantic_lists(self):
 		document = semantic.buildDocument(
 			"- first\n- second\n\n1. one\n2. two",

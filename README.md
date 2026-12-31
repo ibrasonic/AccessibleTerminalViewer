@@ -7,6 +7,11 @@ It presents terminal output as a structured browse-mode document:
 
 - Command lines become headings.
 - Supported tabular output becomes tables.
+- Popular Kali Linux and pentesting output is recognized, including Aircrack-ng
+  live tables, Nmap ports, TShark packets, network discovery, Metasploit
+  options, web enumeration results, SQL tables, and cracking-tool status.
+- Screen-redrawing tools such as airodump-ng show their latest coherent tables
+  instead of repeated refresh snapshots.
 - Numbered and bulleted output becomes lists.
 - Other output remains readable as preformatted text.
 - Blank-only rows and invisible terminal padding are removed.
@@ -49,10 +54,11 @@ monitoring, double-press **NVDA+Shift+V** again to stop.
 In Windows Terminal, live output is retained while monitoring so fast output
 can still be detected after it leaves the terminal's scrollback.
 For native Git Bash, the add-on securely enables mintty's built-in logging only
-while monitoring and reads its per-session temporary log. The first use adds
-managed logging settings with logging disabled by default; close and reopen Git
-Bash once when prompted. Temporary logs are removed when monitoring stops, the
-terminal closes, NVDA exits, or NVDA next starts.
+while monitoring and reads its per-session temporary log. Managed logging
+settings are installed when NVDA loads the add-on, with logging disabled by
+default. A log can be reused for multiple monitoring sessions in the same Git
+Bash window and is removed when that terminal closes, NVDA exits, or NVDA next
+starts.
 
 The result window is a structured browse-mode document with:
 
