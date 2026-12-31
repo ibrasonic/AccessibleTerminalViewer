@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import time
 import uuid
 
 import api
@@ -40,6 +41,10 @@ class _IDataObject(comtypes.IUnknown):
 
 
 _ole32 = ctypes.OleDLL("ole32")
+_ole32.OleInitialize.argtypes = [ctypes.c_void_p]
+_ole32.OleInitialize.restype = ctypes.c_long
+_ole32.OleUninitialize.argtypes = []
+_ole32.OleUninitialize.restype = None
 _ole32.OleGetClipboard.argtypes = [ctypes.POINTER(ctypes.POINTER(_IDataObject))]
 _ole32.OleGetClipboard.restype = ctypes.c_long
 _ole32.OleSetClipboard.argtypes = [ctypes.POINTER(_IDataObject)]
@@ -60,20 +65,48 @@ def _checkHresult(result):
 		raise OSError(f"Clipboard operation failed with HRESULT 0x{result & 0xFFFFFFFF:08X}")
 
 
+def _setOleClipboardWithRetry(dataObject):
+	lastError = None
+	for attempt in range(5):
+		try:
+			_checkHresult(_ole32.OleSetClipboard(dataObject))
+			return
+		except OSError as error:
+			lastError = error
+			if attempt < 4:
+				time.sleep(0.05)
+	raise lastError
+
+
+def _openClipboardWithRetry():
+	for attempt in range(5):
+		if _user32.OpenClipboard(None):
+			return
+		if attempt < 4:
+			time.sleep(0.05)
+	raise ctypes.WinError(ctypes.get_last_error())
+
+
 class ClipboardSnapshot:
-	def __init__(self, dataObject, wasEmpty):
+	def __init__(self, dataObject, wasEmpty, oleInitialized):
 		self._dataObject = dataObject
 		self._wasEmpty = wasEmpty
+		self._oleInitialized = oleInitialized
 
 	@classmethod
 	def capture(cls):
-		if _user32.CountClipboardFormats() == 0:
-			return cls(None, True)
-		dataObject = ctypes.POINTER(_IDataObject)()
-		_checkHresult(_ole32.OleGetClipboard(ctypes.byref(dataObject)))
-		if not dataObject:
-			raise OSError("The current clipboard data could not be preserved")
-		return cls(dataObject, False)
+		_checkHresult(_ole32.OleInitialize(None))
+		try:
+			if _user32.CountClipboardFormats() == 0:
+				return cls(None, True, True)
+			dataObject = ctypes.POINTER(_IDataObject)()
+			_checkHresult(_ole32.OleGetClipboard(ctypes.byref(dataObject)))
+			if not dataObject:
+				raise OSError("The current clipboard data could not be preserved")
+			return cls(dataObject, False, True)
+		except Exception:
+			_ole32.OleUninitialize()
+			raise
 
 	def restoreIfUnchanged(self, capturedText=None, capturedHash=None):
 		try:
@@ -100,15 +133,14 @@ class ClipboardSnapshot:
 			return False
 		try:
 			if self._wasEmpty:
-				if not _user32.OpenClipboard(None):
-					raise ctypes.WinError(ctypes.get_last_error())
+				_openClipboardWithRetry()
 				try:
 					if not _user32.EmptyClipboard():
 						raise ctypes.WinError(ctypes.get_last_error())
 				finally:
 					_user32.CloseClipboard()
 			else:
-				_checkHresult(_ole32.OleSetClipboard(self._dataObject))
+				_setOleClipboardWithRetry(self._dataObject)
 			return True
 		except Exception:
 			log.error("Unable to restore the clipboard after VS Code capture", exc_info=True)
@@ -116,6 +148,9 @@ class ClipboardSnapshot:
 
 	def release(self):
 		self._dataObject = None
+		if self._oleInitialized:
+			self._oleInitialized = False
+			_ole32.OleUninitialize()
 
 
 def _loadBridgeMetadataFile(path):

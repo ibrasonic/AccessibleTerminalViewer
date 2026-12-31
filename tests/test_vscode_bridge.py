@@ -179,7 +179,7 @@ class VsCodeBridgeTests(unittest.TestCase):
 		self.assertEqual(error.exception.code, "invalidBridgeResponse")
 
 	def test_does_not_restore_over_newer_clipboard_content(self):
-		snapshot = self.bridge.ClipboardSnapshot(None, True)
+		snapshot = self.bridge.ClipboardSnapshot(None, True, False)
 		with patch.object(self.bridge.api, "getClipData", return_value="new content"):
 			with patch.object(self.bridge._user32, "OpenClipboard") as openClipboard:
 				self.assertFalse(snapshot.restoreIfUnchanged("terminal content"))
@@ -187,7 +187,7 @@ class VsCodeBridgeTests(unittest.TestCase):
 		openClipboard.assert_not_called()
 
 	def test_restores_clipboard_when_hash_matches_oversized_snapshot(self):
-		snapshot = self.bridge.ClipboardSnapshot(None, True)
+		snapshot = self.bridge.ClipboardSnapshot(None, True, False)
 		capturedText = "large terminal snapshot"
 		capturedHash = hashlib.sha256(capturedText.encode("utf-8")).hexdigest()
 		with patch.object(self.bridge.api, "getClipData", return_value=capturedText):
