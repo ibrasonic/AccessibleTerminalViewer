@@ -1,5 +1,7 @@
 import ast
 from pathlib import Path
+import threading
+import time
 from types import SimpleNamespace
 import unittest
 
@@ -34,6 +36,19 @@ def loadGetText():
 	}
 	exec(compile(module, str(PLUGIN_PATH), "exec"), namespace)
 	return namespace["_getText"]
+
+
+def loadReadTerminalText(getText):
+	tree = ast.parse(PLUGIN_PATH.read_text(encoding="utf-8"))
+	function = next(
+		node
+		for node in tree.body
+		if isinstance(node, ast.FunctionDef) and node.name == "_readTerminalText"
+	)
+	module = ast.Module(body=[function], type_ignores=[])
+	namespace = {"_getText": getText}
+	exec(compile(module, str(PLUGIN_PATH), "exec"), namespace)
+	return namespace["_readTerminalText"]
 
 
 def loadTerminalContextFunctions():
@@ -79,6 +94,48 @@ def loadMinttyLiveOutput(activePlugin):
 
 
 class CaptureTests(unittest.TestCase):
+	def test_terminal_reads_are_serialized(self):
+		activeReads = 0
+		maximumActiveReads = 0
+		firstReadStarted = threading.Event()
+		releaseFirstRead = threading.Event()
+		stateLock = threading.Lock()
+
+		def getText(provider):
+			nonlocal activeReads, maximumActiveReads
+			with stateLock:
+				activeReads += 1
+				maximumActiveReads = max(maximumActiveReads, activeReads)
+			try:
+				if provider == "first":
+					firstReadStarted.set()
+					releaseFirstRead.wait(1)
+				return provider
+			finally:
+				with stateLock:
+					activeReads -= 1
+
+		readTerminalText = loadReadTerminalText(getText)
+		readLock = threading.Lock()
+		results = []
+		first = threading.Thread(
+			target=lambda: results.append(readTerminalText("first", readLock)),
+		)
+		second = threading.Thread(
+			target=lambda: results.append(readTerminalText("second", readLock)),
+		)
+		first.start()
+		self.assertTrue(firstReadStarted.wait(1))
+		second.start()
+		time.sleep(0.05)
+		self.assertEqual(maximumActiveReads, 1)
+		releaseFirstRead.set()
+		first.join(1)
+		second.join(1)
+
+		self.assertCountEqual(results, ["first", "second"])
+		self.assertEqual(maximumActiveReads, 1)
+
 	def test_reads_entire_document_range(self):
 		positions = []
 		info = SimpleNamespace(clipboardText="beginning\n...\nvisible end")

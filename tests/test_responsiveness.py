@@ -1,4 +1,5 @@
 from pathlib import Path
+import ast
 import unittest
 
 
@@ -25,10 +26,45 @@ class ResponsivenessTests(unittest.TestCase):
 		self.assertNotIn("ShowModal(", source)
 		self.assertIn("dialog.Show()", source)
 
-	def test_double_press_delay_uses_nvda_configuration(self):
+	def test_viewer_and_monitoring_have_independent_gestures(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
-		self.assertIn('config.conf["keyboard"]["multiPressTimeout"]', source)
-		self.assertIn("_DOUBLE_PRESS_GRACE_MS", source)
+		self.assertIn('gesture="kb:nvda+shift+v"', source)
+		self.assertIn('gesture="kb:nvda+shift+m"', source)
+		self.assertNotIn("getLastScriptRepeatCount", source)
+		self.assertNotIn("_viewerTimer", source)
+		self.assertNotIn("_DOUBLE_PRESS_GRACE_MS", source)
+
+	def test_viewer_and_monitoring_serialize_terminal_provider_reads(self):
+		source = PLUGIN_PATH.read_text(encoding="utf-8")
+		self.assertIn("self._terminalReadLock = threading.Lock()", source)
+		self.assertEqual(
+			source.count("_readTerminalText(provider, self._terminalReadLock)"),
+			2,
+		)
+
+	def test_opening_viewer_does_not_change_monitoring_state(self):
+		tree = ast.parse(PLUGIN_PATH.read_text(encoding="utf-8"))
+		plugin = next(
+			node
+			for node in tree.body
+			if isinstance(node, ast.ClassDef) and node.name == "GlobalPlugin"
+		)
+		viewerScript = next(
+			node
+			for node in plugin.body
+			if isinstance(node, ast.FunctionDef)
+			and node.name == "script_openTerminalVirtualView"
+		)
+		calledMethods = {
+			node.func.attr
+			for node in ast.walk(viewerScript)
+			if isinstance(node, ast.Call)
+			and isinstance(node.func, ast.Attribute)
+		}
+
+		self.assertIn("_openViewer", calledMethods)
+		self.assertNotIn("_stopMonitoring", calledMethods)
+		self.assertNotIn("_configureMonitoring", calledMethods)
 
 	def test_monitoring_uses_coalesced_background_snapshots(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
