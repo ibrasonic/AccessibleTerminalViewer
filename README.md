@@ -30,7 +30,8 @@ The installer removes the obsolete `terminalVirtualView` add-on after restart.
 
 ## Open the terminal viewer
 
-Focus a supported terminal and press **NVDA+Shift+V once**.
+Focus a supported terminal and press **NVDA+Shift+V**. The viewer opens
+immediately without waiting for a second key press.
 
 In VS Code, keep focus in the integrated terminal and use the same shortcut.
 The add-on retrieves VS Code's complete accessible terminal buffer and opens it
@@ -49,14 +50,14 @@ The viewer is a snapshot. Open it again after terminal output changes.
 
 ## Monitor terminal output
 
-Press **NVDA+Shift+V twice quickly** in the terminal you want to monitor.
+Press **NVDA+Shift+M** in the terminal you want to monitor.
 
 1. Enter text to detect. Matching is case-insensitive.
 2. Choose whether to stop after the first result or continue collecting results.
 3. Optionally show results automatically on the first detection.
 
 Only new text appearing after monitoring starts is detected. For continuous
-monitoring, double-press **NVDA+Shift+V** again to stop.
+monitoring, press **NVDA+Shift+M** again to stop.
 In Windows Terminal, live output is retained while monitoring so fast output
 can still be detected after it leaves the terminal's scrollback.
 For native Git Bash, the add-on securely enables mintty's built-in logging only

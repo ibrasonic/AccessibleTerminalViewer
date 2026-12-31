@@ -25,10 +25,13 @@ class ResponsivenessTests(unittest.TestCase):
 		self.assertNotIn("ShowModal(", source)
 		self.assertIn("dialog.Show()", source)
 
-	def test_double_press_delay_uses_nvda_configuration(self):
+	def test_viewer_and_monitoring_have_immediate_separate_gestures(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
-		self.assertIn('config.conf["keyboard"]["multiPressTimeout"]', source)
-		self.assertIn("_DOUBLE_PRESS_GRACE_MS", source)
+		self.assertIn('gesture="kb:nvda+shift+v"', source)
+		self.assertIn('gesture="kb:nvda+shift+m"', source)
+		self.assertNotIn("getLastScriptRepeatCount", source)
+		self.assertNotIn("_viewerTimer", source)
+		self.assertNotIn("_DOUBLE_PRESS_GRACE_MS", source)
 
 	def test_monitoring_uses_coalesced_background_snapshots(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")

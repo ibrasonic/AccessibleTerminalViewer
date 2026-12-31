@@ -11,7 +11,6 @@ import weakref
 import addonHandler
 import api
 import comtypes
-import config
 import controlTypes
 import core
 import globalPluginHandler
@@ -76,7 +75,6 @@ _TERMINAL_TEXT_WINDOW_CLASSES = {
 }
 _ADDON_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 _SOUND_DIRECTORY = os.path.join(_ADDON_ROOT, "sounds")
-_DOUBLE_PRESS_GRACE_MS = 75
 _MONITOR_FALLBACK_INTERVAL_MS = 5000
 _MONITOR_EVENT_INTERVAL_MS = 25
 _MINTTY_LOG_INTERVAL_MS = 50
@@ -380,7 +378,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._soundPlayer = SoundPlayer(_SOUND_DIRECTORY)
 		self._capturing = False
 		self._buildingView = False
-		self._viewerTimer = None
 		self._monitorTimer = None
 		self._monitorEventTimer = None
 		self._vsCodeCaptureTimer = None
@@ -406,7 +403,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def terminate(self):
 		global _activePluginRef
-		self._stopTimer("_viewerTimer")
 		self._stopTimer("_monitorTimer")
 		self._stopTimer("_monitorEventTimer")
 		self._stopTimer("_vsCodeCaptureTimer")
@@ -428,38 +424,36 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		super().terminate()
 
 	@scriptHandler.script(
-		# Translators: Description of the command that opens terminal content or configures monitoring.
-		description=_(
-			"Open terminal content as a structured virtual document; press twice to monitor terminal text",
-		),
+		# Translators: Description of the command that opens terminal content.
+		description=_("Open terminal content as a structured virtual document"),
 		gesture="kb:nvda+shift+v",
 	)
 	def script_openTerminalVirtualView(self, gesture):
 		self._cleanupDeadMinttyLogSessions()
-		if scriptHandler.getLastScriptRepeatCount() > 0:
-			self._stopTimer("_viewerTimer")
-			if self._monitor:
-				provider, _title = _findTerminalProvider()
-				if (
-					_monitorTargetIsAlive(self._monitor)
-					and provider is not None
-					and _sameTerminalContext(self._monitor["provider"], provider)
-				):
-					self._stopMonitoring(showResults=True)
-				else:
-					self._stopMonitoring(showResults=False)
-					self._configureMonitoring()
-			else:
-				self._configureMonitoring()
+		self._openViewer()
+
+	@scriptHandler.script(
+		# Translators: Description of the command that starts or stops terminal monitoring.
+		description=_("Start or stop monitoring terminal output"),
+		gesture="kb:nvda+shift+m",
+	)
+	def script_monitorTerminalOutput(self, gesture):
+		self._cleanupDeadMinttyLogSessions()
+		if not self._monitor:
+			self._configureMonitoring()
 			return
-		self._stopTimer("_viewerTimer")
-		self._viewerTimer = core.callLater(
-			int(config.conf["keyboard"]["multiPressTimeout"]) + _DOUBLE_PRESS_GRACE_MS,
-			self._openViewer,
-		)
+		provider, _title = _findTerminalProvider()
+		if (
+			_monitorTargetIsAlive(self._monitor)
+			and provider is not None
+			and _sameTerminalContext(self._monitor["provider"], provider)
+		):
+			self._stopMonitoring(showResults=True)
+			return
+		self._stopMonitoring(showResults=False)
+		self._configureMonitoring()
 
 	def _openViewer(self):
-		self._viewerTimer = None
 		provider, title = _findTerminalProvider()
 		if provider is None:
 			ui.message(
