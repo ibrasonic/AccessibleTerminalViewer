@@ -300,6 +300,26 @@ class BuildDocumentTests(unittest.TestCase):
 			"first\nsecond",
 		)
 
+	def test_search_matches_are_case_insensitive_and_include_line_numbers(self):
+		self.assertEqual(
+			semantic.findSearchMatches(
+				"first Target\n\nsecond\nthird target",
+				"target",
+			),
+			[
+				{
+					"line": "first Target",
+					"lineIndex": 0,
+					"lineNumber": 1,
+				},
+				{
+					"line": "third target",
+					"lineIndex": 2,
+					"lineNumber": 3,
+				},
+			],
+		)
+
 	def test_results_document_links_to_highlighted_structured_content(self):
 		document = semantic.buildResultsDocument(
 			"C:\\> echo target\nName  Value\n----  -----\nitem  target",
@@ -330,6 +350,24 @@ class BuildDocumentTests(unittest.TestCase):
 		self.assertIn('id="detectedResult0"', document)
 		self.assertIn("<mark>target</mark>", document)
 		self.assertIn("<table>", document)
+
+	def test_search_results_use_line_labels_and_focus_selected_result(self):
+		document = semantic.buildResultsDocument(
+			"first target\nsecond\nthird target",
+			"Terminal",
+			[
+				{"line": "first target", "label": "Line 1: first target"},
+				{"line": "third target", "label": "Line 3: third target"},
+			],
+			"target",
+			focusResultIndex=1,
+			resultsHeading="Search results",
+		)
+
+		self.assertIn("<h1>Search results</h1>", document)
+		self.assertIn("Line 1: first target", document)
+		self.assertIn("Line 3: third target", document)
+		self.assertIn("getElementById('detectedResult1')", document)
 
 	def test_results_map_to_newest_matching_terminal_content(self):
 		document = semantic.buildResultsDocument(

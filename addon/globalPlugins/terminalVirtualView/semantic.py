@@ -257,6 +257,22 @@ def cleanText(text):
 	return "\n".join(cleanLines(text))
 
 
+def findSearchMatches(text, keyword):
+	keyword = keyword.strip()
+	if not keyword:
+		return []
+	needle = keyword.casefold()
+	return [
+		{
+			"line": line,
+			"lineIndex": index,
+			"lineNumber": index + 1,
+		}
+		for index, line in enumerate(cleanLines(text))
+		if needle in line.casefold()
+	]
+
+
 def _isPrompt(line):
 	return bool(
 		_PROMPT.match(line.strip())
@@ -706,7 +722,15 @@ def buildDocument(text, title, detectedLine=None):
 	return "".join(parts)
 
 
-def buildResultsDocument(text, title, results, keyword, autoFocus=False):
+def buildResultsDocument(
+	text,
+	title,
+	results,
+	keyword,
+	autoFocus=False,
+	focusResultIndex=None,
+	resultsHeading="Detected results",
+):
 	markedText, replacements, anchoredResults = _markResultOccurrences(
 		text,
 		results,
@@ -724,14 +748,19 @@ def buildResultsDocument(text, title, results, keyword, autoFocus=False):
 			f'data-atv-result-target="detectedResult{index}" '
 			f'aria-controls="detectedResult{index}" '
 			'onclick="event.preventDefault();event.stopPropagation();return false;">'
-			f"{escape(keyword)}"
+			f"{escape(results[index].get('label', keyword))}"
 			"</span></li>"
 		)
 		for index in anchoredResults
 	)
 	autoFocusScript = ""
-	if autoFocus and anchoredResults:
-		firstResultId = f"detectedResult{anchoredResults[0]}"
+	targetResultIndex = (
+		focusResultIndex
+		if focusResultIndex in anchoredResults
+		else anchoredResults[0] if autoFocus and anchoredResults else None
+	)
+	if targetResultIndex is not None:
+		firstResultId = f"detectedResult{targetResultIndex}"
 		autoFocusScript = (
 			"<script>"
 			"window.addEventListener('load',function(){"
@@ -755,7 +784,7 @@ def buildResultsDocument(text, title, results, keyword, autoFocus=False):
 		"</head><body>"
 		'<div class="resultsLayout">'
 		'<nav class="resultsList">'
-		"<h1>Detected results</h1>"
+		f"<h1>{escape(resultsHeading)}</h1>"
 		f"<ol>{resultLinks}</ol>"
 		"</nav>"
 		'<main class="terminalContent" aria-label="Structured terminal content">'

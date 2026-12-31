@@ -35,6 +35,7 @@ from .minttyLogging import (
 	readAppended as readMinttyLog,
 )
 from .semantic import buildDocument, buildResultsDocument
+from .searchDialog import showSearchDialog
 from .sounds import SoundPlayer
 from .updater import UpdateManager
 
@@ -296,6 +297,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._monitorEventTimer = None
 		self._monitor = None
 		self._monitorDialog = None
+		self._searchDialog = None
+		self._viewerSearchContexts = {}
 		self._minttyLogSessions = {}
 		self._minttyLoggingConfigured = False
 		try:
@@ -323,12 +326,13 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		except Exception:
 			log.error("Unable to clean secure Git Bash monitoring logs", exc_info=True)
 		self._minttyLogSessions.clear()
-		for attributeName in ("_monitorDialog",):
+		for attributeName in ("_monitorDialog", "_searchDialog"):
 			dialog = getattr(self, attributeName, None)
 			if dialog:
 				dialog.Destroy()
 				setattr(self, attributeName, None)
 		self._soundPlayer.terminate()
+		self._viewerSearchContexts.clear()
 		if _activePluginRef and _activePluginRef() is self:
 			_activePluginRef = None
 		super().terminate()
@@ -363,6 +367,65 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._stopMonitoring(showResults=False)
 		self._configureMonitoring()
 
+	@scriptHandler.script(
+		# Translators: Description of the command that finds text in an AccessibleTerminalViewer document.
+		description=_("Find text in the terminal viewer"),
+		gesture="kb:control+f",
+	)
+	def script_findInTerminalViewer(self, gesture):
+		context = self._getActiveViewerSearchContext()
+		if context is None:
+			gesture.send()
+			return
+		if self._searchDialog:
+			self._searchDialog.Raise()
+			return
+		self._searchDialog = showSearchDialog(
+			context["text"],
+			lambda keyword, matches, selection: self._openSearchResult(
+				context,
+				keyword,
+				matches,
+				selection,
+			),
+			self._searchDialogClosed,
+		)
+
+	def _getActiveViewerSearchContext(self):
+		for obj in (api.getForegroundObject(), api.getFocusObject()):
+			title = getattr(obj, "name", None)
+			context = self._viewerSearchContexts.get(title)
+			if context is None:
+				continue
+			rootWindowHandle = context["rootWindowHandle"]
+			if rootWindowHandle and not winUser.isWindow(rootWindowHandle):
+				del self._viewerSearchContexts[title]
+				return None
+			return context
+		return None
+
+	def _searchDialogClosed(self):
+		self._searchDialog = None
+
+	def _openSearchResult(self, context, keyword, matches, selection):
+		self._searchDialog = None
+		results = [
+			{
+				**match,
+				"label": _("Line {lineNumber}: {line}").format(
+					lineNumber=match["lineNumber"],
+					line=match["line"],
+				),
+			}
+			for match in matches
+		]
+		self._startSearchResultsDocumentBuild(
+			context,
+			keyword,
+			results,
+			selection,
+		)
+
 	def _openViewer(self):
 		provider, title = _findTerminalProvider()
 		if provider is None:
@@ -373,12 +436,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._captureAndOpen(provider, title)
 
 	def _captureAndOpen(self, provider, title, detectedLine=None):
+		rootWindowHandle = _topLevelWindowHandle(provider)
 		self._captureText(
 			provider,
 			lambda text: self._startDocumentBuild(
 				text,
 				title,
 				detectedLine=detectedLine,
+				searchRootWindowHandle=rootWindowHandle,
 			),
 		)
 
@@ -415,38 +480,67 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			return
 		onCaptured(text)
 
-	def _startDocumentBuild(self, text, title, detectedLine=None):
+	def _startDocumentBuild(
+		self,
+		text,
+		title,
+		detectedLine=None,
+		searchRootWindowHandle=None,
+	):
 		if self._buildingView:
 			ui.message(_("The terminal virtual document is still being prepared."))
 			return False
 		self._buildingView = True
 		threading.Thread(
 			target=self._buildDocument,
-			args=(text, title, detectedLine),
+			args=(text, title, detectedLine, searchRootWindowHandle),
 			name="AccessibleTerminalViewerDocumentBuilder",
 			daemon=True,
 		).start()
 		return True
 
-	def _buildDocument(self, text, title, detectedLine):
+	def _buildDocument(self, text, title, detectedLine, searchRootWindowHandle):
 		try:
 			document = buildDocument(text, title, detectedLine=detectedLine)
 		except Exception:
 			log.error("Unable to build the terminal virtual document", exc_info=True)
 			wx.CallAfter(self._documentBuildFailed)
 			return
-		wx.CallAfter(self._showDocument, document, title)
+		wx.CallAfter(
+			self._showDocument,
+			document,
+			title,
+			text,
+			title,
+			searchRootWindowHandle,
+		)
 
 	def _documentBuildFailed(self):
 		self._buildingView = False
 		ui.message(_("The terminal virtual document could not be created."))
 
-	def _showDocument(self, document, title):
+	def _showDocument(
+		self,
+		document,
+		title,
+		searchText=None,
+		searchTitle=None,
+		searchRootWindowHandle=None,
+	):
 		self._buildingView = False
 		self._soundPlayer.play("ViewerSound.mp3")
+		windowTitle = _("AccessibleTerminalViewer: {title}").format(title=title)
+		if searchText is not None:
+			if windowTitle not in self._viewerSearchContexts and len(self._viewerSearchContexts) >= 10:
+				del self._viewerSearchContexts[next(iter(self._viewerSearchContexts))]
+			self._viewerSearchContexts[windowTitle] = {
+				"text": searchText,
+				"title": searchTitle or title,
+				"rootWindowHandle": searchRootWindowHandle,
+			}
 		ui.browseableMessage(
 			message=document,
-			title=_("AccessibleTerminalViewer: {title}").format(title=title),
+			title=windowTitle,
 			isHtml=True,
 			closeButton=True,
 			copyButton=True,
@@ -959,6 +1053,44 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self._showDocument,
 			document,
 			_("Detected terminal results"),
+			text,
+			monitor["title"],
+			monitor["rootWindowHandle"],
+		)
+
+	def _startSearchResultsDocumentBuild(self, context, keyword, results, selection):
+		if self._buildingView:
+			ui.message(_("The terminal virtual document is still being prepared."))
+			return
+		self._buildingView = True
+		threading.Thread(
+			target=self._buildSearchResultsDocument,
+			args=(context, keyword, results, selection),
+			name="AccessibleTerminalViewerSearchResultsBuilder",
+			daemon=True,
+		).start()
+
+	def _buildSearchResultsDocument(self, context, keyword, results, selection):
+		try:
+			document = buildResultsDocument(
+				context["text"],
+				context["title"],
+				results,
+				keyword,
+				focusResultIndex=selection,
+				resultsHeading=_("Search results"),
+			)
+		except Exception:
+			log.error("Unable to build terminal search results", exc_info=True)
+			wx.CallAfter(self._documentBuildFailed)
+			return
+		wx.CallAfter(
+			self._showDocument,
+			document,
+			_("Search terminal results"),
+			context["text"],
+			context["title"],
+			context["rootWindowHandle"],
 		)
 
 	def _stopTimer(self, attributeName):
@@ -1016,6 +1148,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def event_foreground(self, obj, nextHandler):
 		nextHandler()
 		self._cleanupDeadMinttyLogSessions()
+		for title, context in list(self._viewerSearchContexts.items()):
+			rootWindowHandle = context["rootWindowHandle"]
+			if rootWindowHandle and not winUser.isWindow(rootWindowHandle):
+				del self._viewerSearchContexts[title]
 		if self._monitor and not _monitorTargetIsAlive(self._monitor):
 			self._stopMonitoring(showResults=False)
 

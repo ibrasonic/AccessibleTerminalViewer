@@ -18,6 +18,13 @@ DIALOG_PATH = (
 	/ "terminalVirtualView"
 	/ "monitorDialog.py"
 )
+SEARCH_DIALOG_PATH = (
+	ROOT
+	/ "addon"
+	/ "globalPlugins"
+	/ "terminalVirtualView"
+	/ "searchDialog.py"
+)
 
 
 class ResponsivenessTests(unittest.TestCase):
@@ -25,6 +32,17 @@ class ResponsivenessTests(unittest.TestCase):
 		source = DIALOG_PATH.read_text(encoding="utf-8")
 		self.assertNotIn("ShowModal(", source)
 		self.assertIn("dialog.Show()", source)
+		searchSource = SEARCH_DIALOG_PATH.read_text(encoding="utf-8")
+		self.assertNotIn("ShowModal(", searchSource)
+		self.assertIn("dialog.Show()", searchSource)
+
+	def test_ctrl_f_search_is_scoped_to_terminal_viewer(self):
+		source = PLUGIN_PATH.read_text(encoding="utf-8")
+		self.assertIn('gesture="kb:control+f"', source)
+		self.assertIn("context = self._getActiveViewerSearchContext()", source)
+		self.assertIn("if context is None:", source)
+		self.assertIn("gesture.send()", source)
+		self.assertIn("showSearchDialog(", source)
 
 	def test_viewer_and_monitoring_have_independent_gestures(self):
 		source = PLUGIN_PATH.read_text(encoding="utf-8")
